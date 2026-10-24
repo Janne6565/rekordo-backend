@@ -188,7 +188,7 @@ management:
         # registry speaks HTTP/protobuf and not gRPC.
         enabled: ${MC_OTLP_METRICS_ENABLED:false}
         url: ${MC_OTLP_METRICS_URL:http://localhost:4318/v1/metrics}
-        step: 30s
+        step: 60s
   metrics:
     distribution:
       # A timer ships only count and sum on its own, and every latency question then has
