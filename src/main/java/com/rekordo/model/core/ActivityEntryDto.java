@@ -15,6 +15,13 @@ import java.util.UUID;
  *                        accepted request can be: both people in it read the same row,
  *                        so {@code actor} is always the *other* one and this says which
  *                        sentence to write around them. False for every other type.
+ * @param items           every record the line is about, newest first, for the detail sheet:
+ *                        one for a single line, the whole burst for a collapsed one. Only the
+ *                        ones the viewer may still see. Empty for an accepted request.
+ * @param hiddenCount     how many records of a collapsed burst have since been hidden or
+ *                        deleted. {@code copyCount} keeps counting them, because it says what
+ *                        the friend did; this says why the sheet lists fewer.
+ * @param wishedSince     when the wish behind a WISH_FULFILLED line was made, if known.
  */
 public record ActivityEntryDto(
         UUID id,
@@ -29,4 +36,7 @@ public record ActivityEntryDto(
         Instant occurredAt,
         int copyCount,
         List<String> collapsedCovers,
-        boolean byViewer) {}
+        boolean byViewer,
+        List<ActivityItemDto> items,
+        int hiddenCount,
+        Instant wishedSince) {}
