@@ -309,8 +309,9 @@ public class ActivityService {
                 activityRepository.feedFor(actorIds, PageRequest.of(0, SCAN_SIZE));
         // Whether the viewer may see this person's shelf or wishlist at all is decided
         // before the burst is folded; whether one copy in it is still shown, after. A burst
-        // of seven with two since hidden is still one line about seven adds -- that is what
-        // the friend did -- and the detail sheet lists the five and accounts for the two.
+        // of seven with two since hidden is one line about five shown copies plus two
+        // hidden: copyCount keeps meaning what older clients read it as, and the detail
+        // sheet adds hiddenCount back to say what the friend did.
         List<ActivityEventEntity> readable = events.stream()
                 .filter(event -> mayReadActor(viewerId, event))
                 .toList();
@@ -437,7 +438,7 @@ public class ActivityService {
             List<ActivityEventEntity> visible = group.stream().filter(shown).toList();
             // A line whose every record has since been hidden says nothing anybody may read.
             if (!visible.isEmpty()) {
-                entries.add(toDto(viewerId, visible, group.size(), lookups));
+                entries.add(toDto(viewerId, visible, group.size() - visible.size(), lookups));
             }
             index = end;
         }
@@ -445,12 +446,13 @@ public class ActivityService {
     }
 
     /**
-     * @param visible   the records of the line the viewer may still see, newest first
-     * @param copyCount how many the line is about, hidden ones included
+     * @param visible     the records of the line the viewer may still see, newest first
+     * @param hiddenCount how many more the burst held that have since been hidden or deleted
      */
     private ActivityEntryDto toDto(
-            UUID viewerId, List<ActivityEventEntity> visible, int copyCount, Lookups lookups) {
+            UUID viewerId, List<ActivityEventEntity> visible, int hiddenCount, Lookups lookups) {
         ActivityEventEntity head = visible.getFirst();
+        int copyCount = visible.size();
         Map<UUID, UserEntity> actors = lookups.actors();
         Map<String, ReleaseEntity> releases = lookups.releases();
         Map<String, String> albumCovers = lookups.albumCovers();
@@ -490,7 +492,7 @@ public class ActivityService {
                 covers,
                 byViewer,
                 items,
-                copyCount - visible.size(),
+                hiddenCount,
                 head.getWishedSince());
     }
 

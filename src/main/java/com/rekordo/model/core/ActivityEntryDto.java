@@ -18,9 +18,10 @@ import java.util.UUID;
  * @param items           every record the line is about, newest first, for the detail sheet:
  *                        one for a single line, the whole burst for a collapsed one. Only the
  *                        ones the viewer may still see. Empty for an accepted request.
- * @param hiddenCount     how many records of a collapsed burst have since been hidden or
- *                        deleted. {@code copyCount} keeps counting them, because it says what
- *                        the friend did; this says why the sheet lists fewer.
+ * @param hiddenCount     how many records of a burst have since been hidden or deleted.
+ *                        {@code copyCount} counts only the ones still shown, as it always
+ *                        has, so older clients read it unchanged; the detail sheet adds the
+ *                        two to say how many the friend added.
  * @param wishedSince     when the wish behind a WISH_FULFILLED line was made, if known.
  */
 public record ActivityEntryDto(

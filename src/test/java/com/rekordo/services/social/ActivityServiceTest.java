@@ -203,9 +203,9 @@ class ActivityServiceTest {
     }
 
     @Test
-    void keepsCountingRecordsOfABurstThatHaveSinceBeenHidden() {
-        // The line says what the friend did; the sheet lists what may still be seen and
-        // accounts for the rest without naming them.
+    void countsRecordsOfABurstThatHaveSinceBeenHiddenSeparately() {
+        // copyCount keeps its old meaning for older clients; the sheet adds hiddenCount back
+        // to say what the friend did, and accounts for the rest without naming them.
         Instant now = Instant.now();
         ActivityEventEntity first = event(ActivityType.COPY_ADDED, "Remain in Light", now);
         ActivityEventEntity hidden = event(ActivityType.COPY_ADDED, "Fear of Music", now.minus(Duration.ofMinutes(3)));
@@ -219,7 +219,7 @@ class ActivityServiceTest {
 
         ActivityEntryDto entry = service.feed(VIEWER, List.of(FRIEND)).entries().getFirst();
 
-        assertThat(entry.copyCount()).isEqualTo(3);
+        assertThat(entry.copyCount()).isEqualTo(2);
         assertThat(entry.hiddenCount()).isEqualTo(1);
         assertThat(entry.items())
                 .extracting(com.rekordo.model.core.ActivityItemDto::title)
