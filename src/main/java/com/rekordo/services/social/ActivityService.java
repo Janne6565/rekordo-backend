@@ -4,9 +4,11 @@ import com.rekordo.entity.ActivityEventEntity;
 import com.rekordo.entity.ReleaseEntity;
 import com.rekordo.entity.ReleaseGroupEntity;
 import com.rekordo.entity.UserEntity;
+import com.rekordo.entity.WishlistItemEntity;
 import com.rekordo.model.core.ActivityActorDto;
 import com.rekordo.model.core.ActivityEntryDto;
 import com.rekordo.model.core.ActivityFeedDto;
+import com.rekordo.model.core.ActivityItemDto;
 import com.rekordo.model.core.ActivityType;
 import com.rekordo.model.core.CopyOrigin;
 import com.rekordo.model.core.ExternalRef;
@@ -35,8 +37,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * The Friends feed: what gets written, and what anybody is allowed to read back.
@@ -70,6 +75,12 @@ public class ActivityService {
     private static final Duration COLLAPSE_WINDOW = Duration.ofHours(2);
 
     private static final int COLLAPSED_COVERS = 5;
+
+    /**
+     * The most records one line hands the detail sheet. A burst is bounded by the scan
+     * anyway; this keeps one evening of cataloguing from making the feed itself heavy.
+     */
+    private static final int MAX_ITEMS = 60;
 
     private final ActivityEventRepository activityRepository;
     private final CopyRepository copyRepository;
@@ -110,12 +121,27 @@ public class ActivityService {
         }
         // "Off the wishlist, onto the shelf" is a better line than "added a copy", and it is
         // the same event -- so which one this is depends on whether they were hunting for it.
-        ActivityType type =
-                wasWishedFor(actorId, releaseId, albumId) ? ActivityType.WISH_FULFILLED : ActivityType.COPY_ADDED;
+        Optional<WishMatch> wish = wishFor(actorId, releaseId, albumId);
+        ActivityType type = wish.isPresent() ? ActivityType.WISH_FULFILLED : ActivityType.COPY_ADDED;
         // The album when no pressing was chosen: the feed draws its record through
         // MetadataService.getReleases, which answers for an album id by describing the album.
-        save(actorId, type, copyId, releaseId != null ? releaseId : albumId, title, artist, null, occurredAt);
+        save(
+                actorId,
+                type,
+                copyId,
+                releaseId != null ? releaseId : albumId,
+                title,
+                artist,
+                null,
+                wish.map(WishMatch::since).orElse(null),
+                occurredAt);
     }
+
+    /**
+     * The wish a copy fulfilled. {@code since} is when the oldest matching wish was made, and
+     * null when none of them says -- the line is still a find, it just cannot be dated.
+     */
+    private record WishMatch(Instant since) {}
 
     /**
      * Whether this album was on their wishlist when the copy turned up.
@@ -125,27 +151,35 @@ public class ActivityService {
      * simply never matches, which is the right answer -- nobody wishes for a pressing that
      * exists in one person's collection.
      */
-    private boolean wasWishedFor(UUID actorId, String releaseId, String albumId) {
+    private Optional<WishMatch> wishFor(UUID actorId, String releaseId, String albumId) {
         // A copy that knows its own album asks the question directly. Before the copy
         // carried one this had to resolve the pressing first, so a wish went unmatched
         // whenever this server had never mirrored the pressing that satisfied it.
         if (albumId != null && !albumId.startsWith("local:")) {
-            return isWished(actorId, albumId);
+            return wishFor(actorId, albumId);
         }
         if (releaseId == null || releaseId.startsWith("local:")) {
-            return false;
+            return Optional.empty();
         }
         return releaseRepository
                 .findByExternalId(releaseId)
                 .flatMap(release -> releaseGroupRepository.findById(release.getReleaseGroupId()))
-                .map(group -> isWished(actorId, group.getExternalId()))
-                .orElse(false);
+                .flatMap(group -> wishFor(actorId, group.getExternalId()));
     }
 
-    private boolean isWished(UUID actorId, String albumId) {
-        return !wishlistItemRepository
-                .findAllByUserIdAndAlbumIdAndDeletedAtIsNull(actorId, albumId)
-                .isEmpty();
+    private Optional<WishMatch> wishFor(UUID actorId, String albumId) {
+        List<WishlistItemEntity> wishes =
+                wishlistItemRepository.findAllByUserIdAndAlbumIdAndDeletedAtIsNull(actorId, albumId);
+        if (wishes.isEmpty()) {
+            return Optional.empty();
+        }
+        Instant since = wishes.stream()
+                .map(WishlistItemEntity::getCreatedAt)
+                .filter(Objects::nonNull)
+                .min(Long::compare)
+                .map(Instant::ofEpochMilli)
+                .orElse(null);
+        return Optional.of(new WishMatch(since));
     }
 
     /**
@@ -166,7 +200,7 @@ public class ActivityService {
         if (activityRepository.existsByActorIdAndTypeAndSubjectId(actorId, ActivityType.WISH_ADDED, wishId)) {
             return;
         }
-        save(actorId, ActivityType.WISH_ADDED, wishId, albumId, title, artist, wantedFormat, occurredAt);
+        save(actorId, ActivityType.WISH_ADDED, wishId, albumId, title, artist, wantedFormat, null, occurredAt);
     }
 
     @Transactional
@@ -175,7 +209,7 @@ public class ActivityService {
                 actorId, ActivityType.FRIENDSHIP_ACCEPTED, otherId)) {
             return;
         }
-        save(actorId, ActivityType.FRIENDSHIP_ACCEPTED, otherId, null, null, null, null, null);
+        save(actorId, ActivityType.FRIENDSHIP_ACCEPTED, otherId, null, null, null, null, null, null);
     }
 
     /**
@@ -197,6 +231,7 @@ public class ActivityService {
             String title,
             String artist,
             String wantedFormat,
+            Instant wishedSince,
             Long occurredAt) {
         Instant now = Instant.now();
         // A copy typed in by hand carries its own title; a matched one carries none, and the
@@ -230,6 +265,7 @@ public class ActivityService {
         event.setTitle(title);
         event.setArtistName(artist);
         event.setWantedFormat(wantedFormat);
+        event.setWishedSince(wishedSince);
         event.setOccurredAt(clamp(occurredAt, now));
         event.setRecordedAt(now);
         activityRepository.save(event);
@@ -271,14 +307,21 @@ public class ActivityService {
 
         List<ActivityEventEntity> events =
                 activityRepository.feedFor(actorIds, PageRequest.of(0, SCAN_SIZE));
+        // Whether the viewer may see this person's shelf or wishlist at all is decided
+        // before the burst is folded; whether one copy in it is still shown, after. A burst
+        // of seven with two since hidden is one line about five shown copies plus two
+        // hidden: copyCount keeps meaning what older clients read it as, and the detail
+        // sheet adds hiddenCount back to say what the friend did.
         List<ActivityEventEntity> readable = events.stream()
-                .filter(event -> mayRead(viewerId, event))
+                .filter(event -> mayReadActor(viewerId, event))
                 .toList();
+        Set<UUID> withheld = readable.stream()
+                .filter(event -> isAboutACopy(event) && !copyStillShown(event))
+                .map(ActivityEventEntity::getId)
+                .collect(Collectors.toSet());
 
-        Map<UUID, UserEntity> actors = actorsOf(readable);
-        Map<String, ReleaseEntity> releases = releasesOf(readable);
         return new ActivityFeedDto(
-                collapse(viewerId, readable, actors, releases, albumCoversOf(readable, releases)));
+                collapse(viewerId, readable, event -> !withheld.contains(event.getId()), lookupsFor(readable)));
     }
 
     /**
@@ -305,12 +348,37 @@ public class ActivityService {
                 .filter(event -> mayRead(viewerId, event))
                 .toList();
 
-        Map<UUID, UserEntity> actors = actorsOf(events);
+        return collapse(viewerId, events, event -> true, lookupsFor(events));
+    }
+
+    /** Everything a page of lines needs looked up, fetched once for the whole page. */
+    private record Lookups(
+            Map<UUID, UserEntity> actors,
+            Map<String, ReleaseEntity> releases,
+            Map<String, String> albumCovers,
+            Map<String, Integer> albumYears,
+            Map<UUID, Integer> wishYears) {}
+
+    private Lookups lookupsFor(List<ActivityEventEntity> events) {
         Map<String, ReleaseEntity> releases = releasesOf(events);
-        return collapse(viewerId, events, actors, releases, albumCoversOf(events, releases));
+        return new Lookups(
+                actorsOf(events),
+                releases,
+                albumCoversOf(events, releases),
+                albumYearsOf(events, releases),
+                wishYearsOf(events));
     }
 
     private boolean mayRead(UUID viewerId, ActivityEventEntity event) {
+        return mayReadActor(viewerId, event) && (!isAboutACopy(event) || copyStillShown(event));
+    }
+
+    private static boolean isAboutACopy(ActivityEventEntity event) {
+        return event.getType() == ActivityType.COPY_ADDED || event.getType() == ActivityType.WISH_FULFILLED;
+    }
+
+    /** Whether the viewer may read this kind of line from this person at all. */
+    private boolean mayReadActor(UUID viewerId, ActivityEventEntity event) {
         return switch (event.getType()) {
             // The two people in it, and nobody else. They read different sentences off
             // the same row — see byViewer in toDto — because it is news to the one who
@@ -318,8 +386,7 @@ public class ActivityService {
             case FRIENDSHIP_ACCEPTED -> event.getActorId().equals(viewerId)
                     || Objects.equals(event.getSubjectId(), viewerId);
             case WISH_ADDED -> visibilityService.canSeeWishlist(viewerId, event.getActorId());
-            case COPY_ADDED, WISH_FULFILLED -> visibilityService.canSeeCollection(viewerId, event.getActorId())
-                    && copyStillShown(event);
+            case COPY_ADDED, WISH_FULFILLED -> visibilityService.canSeeCollection(viewerId, event.getActorId());
         };
     }
 
@@ -350,9 +417,8 @@ public class ActivityService {
     private List<ActivityEntryDto> collapse(
             UUID viewerId,
             List<ActivityEventEntity> events,
-            Map<UUID, UserEntity> actors,
-            Map<String, ReleaseEntity> releases,
-            Map<String, String> albumCovers) {
+            Predicate<ActivityEventEntity> shown,
+            Lookups lookups) {
         List<ActivityEntryDto> entries = new ArrayList<>();
         int index = 0;
         while (index < events.size() && entries.size() < FEED_SIZE) {
@@ -369,27 +435,41 @@ public class ActivityService {
                 }
             }
             List<ActivityEventEntity> group = events.subList(index, end);
-            entries.add(toDto(viewerId, head, group, actors, releases, albumCovers));
+            List<ActivityEventEntity> visible = group.stream().filter(shown).toList();
+            // A line whose every record has since been hidden says nothing anybody may read.
+            if (!visible.isEmpty()) {
+                entries.add(toDto(viewerId, visible, group.size() - visible.size(), lookups));
+            }
             index = end;
         }
         return entries;
     }
 
+    /**
+     * @param visible     the records of the line the viewer may still see, newest first
+     * @param hiddenCount how many more the burst held that have since been hidden or deleted
+     */
     private ActivityEntryDto toDto(
-            UUID viewerId,
-            ActivityEventEntity head,
-            List<ActivityEventEntity> group,
-            Map<UUID, UserEntity> actors,
-            Map<String, ReleaseEntity> releases,
-            Map<String, String> albumCovers) {
+            UUID viewerId, List<ActivityEventEntity> visible, int hiddenCount, Lookups lookups) {
+        ActivityEventEntity head = visible.getFirst();
+        int copyCount = visible.size();
+        Map<UUID, UserEntity> actors = lookups.actors();
+        Map<String, ReleaseEntity> releases = lookups.releases();
+        Map<String, String> albumCovers = lookups.albumCovers();
         ReleaseEntity release = head.getReleaseId() == null ? null : releases.get(head.getReleaseId());
-        List<String> covers = group.size() > 1
-                ? group.stream()
+        List<String> covers = copyCount > 1
+                ? visible.stream()
                         .limit(COLLAPSED_COVERS)
                         .map(event -> coverOf(event, releases, albumCovers))
                         .filter(url -> url != null)
                         .toList()
                 : List.of();
+        List<ActivityItemDto> items = head.getType() == ActivityType.FRIENDSHIP_ACCEPTED
+                ? List.of()
+                : visible.stream()
+                        .limit(MAX_ITEMS)
+                        .map(event -> itemOf(event, lookups))
+                        .toList();
         /*
          * An accepted request is the one line both sides can see, and neither of them
          * wants to be told their own name: the person drawn is always the other one, and
@@ -405,12 +485,87 @@ public class ActivityService {
                 head.getArtistName(),
                 head.getReleaseId(),
                 formatOf(head, release),
-                release == null ? null : release.getYear(),
+                yearOf(head, lookups),
                 coverOf(head, releases, albumCovers),
                 head.getOccurredAt(),
-                group.size(),
+                copyCount,
                 covers,
-                byViewer);
+                byViewer,
+                items,
+                hiddenCount,
+                head.getWishedSince());
+    }
+
+    private ActivityItemDto itemOf(ActivityEventEntity event, Lookups lookups) {
+        ReleaseEntity release = event.getReleaseId() == null ? null : lookups.releases().get(event.getReleaseId());
+        return new ActivityItemDto(
+                event.getSubjectId(),
+                event.getTitle(),
+                event.getArtistName(),
+                event.getReleaseId(),
+                formatOf(event, release),
+                yearOf(event, lookups),
+                coverOf(event, lookups.releases(), lookups.albumCovers()),
+                event.getOccurredAt());
+    }
+
+    /**
+     * The year to print beside a record: the pressing's, else the wish's own, else the
+     * album's first release. A wish and a copy with no pressing chosen both store an album
+     * id, which the release mirror never holds.
+     */
+    private static Integer yearOf(ActivityEventEntity event, Lookups lookups) {
+        if (event.getReleaseId() == null) {
+            return null;
+        }
+        if (event.getType() == ActivityType.WISH_ADDED) {
+            Integer wished = lookups.wishYears().get(event.getSubjectId());
+            return wished != null ? wished : lookups.albumYears().get(event.getReleaseId());
+        }
+        ReleaseEntity release = lookups.releases().get(event.getReleaseId());
+        return release != null ? release.getYear() : lookups.albumYears().get(event.getReleaseId());
+    }
+
+    /** First-release years for the lines in a page that name an album rather than a pressing. */
+    private Map<String, Integer> albumYearsOf(
+            List<ActivityEventEntity> events, Map<String, ReleaseEntity> releases) {
+        Set<String> ids = new HashSet<>();
+        for (ActivityEventEntity event : events) {
+            String id = event.getReleaseId();
+            if (id != null && !id.startsWith("local:") && !releases.containsKey(id)) {
+                ids.add(id);
+            }
+        }
+        Map<String, Integer> years = new HashMap<>();
+        if (ids.isEmpty()) {
+            return years;
+        }
+        for (ReleaseGroupEntity group : releaseGroupRepository.findAllByExternalIdIn(ids)) {
+            if (group.getFirstReleaseYear() != null) {
+                years.put(group.getExternalId(), group.getFirstReleaseYear());
+            }
+        }
+        return years;
+    }
+
+    /** The year each wish in a page names, read off the wish itself. */
+    private Map<UUID, Integer> wishYearsOf(List<ActivityEventEntity> events) {
+        Set<UUID> ids = new HashSet<>();
+        for (ActivityEventEntity event : events) {
+            if (event.getType() == ActivityType.WISH_ADDED && event.getSubjectId() != null) {
+                ids.add(event.getSubjectId());
+            }
+        }
+        Map<UUID, Integer> years = new HashMap<>();
+        if (ids.isEmpty()) {
+            return years;
+        }
+        for (WishlistItemEntity wish : wishlistItemRepository.findAllById(ids)) {
+            if (wish.getYear() != null) {
+                years.put(wish.getId(), wish.getYear());
+            }
+        }
+        return years;
     }
 
     private ActivityActorDto actorOf(ActivityEventEntity event, Map<UUID, UserEntity> actors) {

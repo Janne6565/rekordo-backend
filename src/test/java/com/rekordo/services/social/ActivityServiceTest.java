@@ -178,6 +178,100 @@ class ActivityServiceTest {
     }
 
     @Test
+    void listsEveryRecordOfABurstForTheDetailSheet() {
+        Instant now = Instant.now();
+        when(activityRepository.feedFor(any(), any())).thenReturn(List.of(
+                event(ActivityType.COPY_ADDED, "Remain in Light", now),
+                event(ActivityType.COPY_ADDED, "Fear of Music", now.minus(Duration.ofMinutes(3)))));
+
+        ActivityEntryDto entry = service.feed(VIEWER, List.of(FRIEND)).entries().getFirst();
+
+        assertThat(entry.items())
+                .extracting(com.rekordo.model.core.ActivityItemDto::title)
+                .containsExactly("Remain in Light", "Fear of Music");
+        assertThat(entry.hiddenCount()).isZero();
+    }
+
+    @Test
+    void givesASingleLineItsOneRecordToo() {
+        when(activityRepository.feedFor(any(), any()))
+                .thenReturn(List.of(event(ActivityType.COPY_ADDED, "Remain in Light", Instant.now())));
+
+        ActivityEntryDto entry = service.feed(VIEWER, List.of(FRIEND)).entries().getFirst();
+
+        assertThat(entry.items()).singleElement().satisfies(item -> assertThat(item.title()).isEqualTo("Remain in Light"));
+    }
+
+    @Test
+    void countsRecordsOfABurstThatHaveSinceBeenHiddenSeparately() {
+        // copyCount keeps its old meaning for older clients; the sheet adds hiddenCount back
+        // to say what the friend did, and accounts for the rest without naming them.
+        Instant now = Instant.now();
+        ActivityEventEntity first = event(ActivityType.COPY_ADDED, "Remain in Light", now);
+        ActivityEventEntity hidden = event(ActivityType.COPY_ADDED, "Fear of Music", now.minus(Duration.ofMinutes(3)));
+        ActivityEventEntity third = event(ActivityType.COPY_ADDED, "Talking Heads: 77", now.minus(Duration.ofMinutes(6)));
+        when(activityRepository.feedFor(any(), any())).thenReturn(List.of(first, hidden, third));
+        when(copyRepository.findById(hidden.getSubjectId())).thenAnswer(call -> {
+            CopyEntity copy = new CopyEntity();
+            copy.setHidden(true);
+            return Optional.of(copy);
+        });
+
+        ActivityEntryDto entry = service.feed(VIEWER, List.of(FRIEND)).entries().getFirst();
+
+        assertThat(entry.copyCount()).isEqualTo(2);
+        assertThat(entry.hiddenCount()).isEqualTo(1);
+        assertThat(entry.items())
+                .extracting(com.rekordo.model.core.ActivityItemDto::title)
+                .containsExactly("Remain in Light", "Talking Heads: 77");
+    }
+
+    @Test
+    void headsABurstWithItsNewestRecordStillShown() {
+        Instant now = Instant.now();
+        ActivityEventEntity hidden = event(ActivityType.COPY_ADDED, "Remain in Light", now);
+        ActivityEventEntity shown = event(ActivityType.COPY_ADDED, "Fear of Music", now.minus(Duration.ofMinutes(3)));
+        when(activityRepository.feedFor(any(), any())).thenReturn(List.of(hidden, shown));
+        when(copyRepository.findById(hidden.getSubjectId())).thenReturn(Optional.empty());
+
+        ActivityEntryDto entry = service.feed(VIEWER, List.of(FRIEND)).entries().getFirst();
+
+        assertThat(entry.title()).isEqualTo("Fear of Music");
+        assertThat(entry.hiddenCount()).isEqualTo(1);
+    }
+
+    @Test
+    void datesAFindByTheWishItFulfilled() {
+        com.rekordo.entity.WishlistItemEntity older = new com.rekordo.entity.WishlistItemEntity();
+        older.setCreatedAt(1_000L);
+        com.rekordo.entity.WishlistItemEntity newer = new com.rekordo.entity.WishlistItemEntity();
+        newer.setCreatedAt(5_000L);
+        when(wishlistItemRepository.findAllByUserIdAndAlbumIdAndDeletedAtIsNull(FRIEND, "musicbrainz:g1"))
+                .thenReturn(List.of(newer, older));
+
+        service.recordCopyAdded(
+                FRIEND, UUID.randomUUID(), CopyOrigin.MANUAL, null, "musicbrainz:g1", "Aja", "Steely Dan", 10_000L);
+
+        assertThat(saved().getWishedSince()).isEqualTo(Instant.ofEpochMilli(1_000L));
+    }
+
+    @Test
+    void readsAWishLinesYearOffTheWish() {
+        ActivityEventEntity wish = event(ActivityType.WISH_ADDED, "Blue", Instant.now());
+        wish.setReleaseId("musicbrainz:g-blue");
+        com.rekordo.entity.WishlistItemEntity item = new com.rekordo.entity.WishlistItemEntity();
+        item.setId(wish.getSubjectId());
+        item.setYear(1971);
+        when(activityRepository.feedFor(any(), any())).thenReturn(List.of(wish));
+        when(wishlistItemRepository.findAllById(any())).thenReturn(List.of(item));
+
+        ActivityEntryDto entry = service.feed(VIEWER, List.of(FRIEND)).entries().getFirst();
+
+        assertThat(entry.year()).isEqualTo(1971);
+        assertThat(entry.items().getFirst().year()).isEqualTo(1971);
+    }
+
+    @Test
     void keepsAddsOnDifferentDaysApart() {
         Instant now = Instant.now();
         when(activityRepository.feedFor(any(), any())).thenReturn(List.of(

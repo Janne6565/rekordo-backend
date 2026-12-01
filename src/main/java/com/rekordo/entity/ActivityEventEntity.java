@@ -63,6 +63,16 @@ public class ActivityEventEntity {
     @Column(name = "wanted_format")
     private String wantedFormat;
 
+    /**
+     * When the wish behind a WISH_FULFILLED line was made, or null on every other type.
+     *
+     * <p>Copied in when the line is written, like the title: the wish is soft deleted once it
+     * is fulfilled, and the detail sheet's "on their wishlist since" should not depend on it
+     * still being there.
+     */
+    @Column(name = "wished_since")
+    private Instant wishedSince;
+
     @Column(name = "occurred_at", nullable = false)
     private Instant occurredAt;
 
