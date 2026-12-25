@@ -333,7 +333,9 @@ public class MetadataService {
             List<AlbumDto> matching = AppleMusicMapper.toDiscography(appleMusicClient.albumsOfArtist(ref.id())).stream()
                     .filter(album -> everything || primaryType.equalsIgnoreCase(album.primaryType()))
                     .toList();
-            return new Discography(matching.stream().limit(limit).toList(), matching.size());
+            // All of it, whatever the page size: it is in hand already, and newest first a page
+            // of a hundred would end long before Kind of Blue.
+            return new Discography(matching, matching.size());
         }
         String artistMbid = ref.id();
         String query = everything

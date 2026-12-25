@@ -110,7 +110,7 @@ public interface MetadataApi {
             summary = "One artist's discography, by primary type",
             description = "`total` is how many the query matched upstream, not the size of this page — a "
                     + "client showing \"Albums 51\" is telling the truth on a page of 25. Omit `type` for "
-                    + "everything.")
+                    + "everything. An Apple Music artist is answered in full whatever `limit` says.")
     @ApiResponse(responseCode = "200", description = "A page of the discography")
     @ApiResponse(responseCode = "502", description = "MusicBrainz is unreachable")
     ResponseEntity<DiscographyDto> albumsOfArtist(

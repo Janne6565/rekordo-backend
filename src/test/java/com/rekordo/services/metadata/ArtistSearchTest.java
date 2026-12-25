@@ -75,9 +75,9 @@ class ArtistSearchTest {
         assertThat(service.albumsOfArtist("applemusic:7", "EP", 25).albums())
                 .singleElement().extracting(AlbumDto::primaryType).isEqualTo("EP");
         assertThat(service.albumsOfArtist("applemusic:7", "Broadcast", 25).total()).isZero();
-        // The total is what there is, not what fits on the page.
+        // Nothing is cut off: the oldest records would be the ones to go.
         assertThat(service.albumsOfArtist("applemusic:7", null, 1)).satisfies(page -> {
-            assertThat(page.albums()).hasSize(1);
+            assertThat(page.albums()).hasSize(4);
             assertThat(page.total()).isEqualTo(4);
         });
         verifyNoInteractions(musicBrainzClient);
