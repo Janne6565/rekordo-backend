@@ -2,12 +2,16 @@ package com.rekordo.services.metadata;
 
 import com.rekordo.client.applemusic.AppleMusicResponses;
 import com.rekordo.model.core.AlbumDto;
+import com.rekordo.model.core.ArtistDto;
 import com.rekordo.model.core.ExternalRef;
 import com.rekordo.model.core.TrackDto;
 import com.rekordo.model.core.TrackMediumDto;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -31,6 +35,8 @@ public final class AppleMusicMapper {
      */
     private static final int FALLBACK_SIZE = 600;
 
+    private static final int PORTRAIT_SIZE = 300;
+
     private AppleMusicMapper() {}
 
     /** Null for a row too incomplete to show, which the caller drops. */
@@ -52,6 +58,63 @@ public final class AppleMusicMapper {
                 null,
                 sized(template, FALLBACK_SIZE),
                 template);
+    }
+
+    /**
+     * An artist as the search lists them. Null for a row too incomplete to show.
+     *
+     * <p>Apple says neither where somebody is from nor since when, so the genre stands in as
+     * the line that tells two artists of one name apart. The score is the place in Apple's
+     * own order: it publishes no number, and a client sorting by it must not reshuffle.
+     */
+    public static ArtistDto toArtistDto(AppleMusicResponses.Artist artist, int place) {
+        if (artist == null || artist.id() == null || artist.attributes() == null
+                || artist.attributes().name() == null) {
+            return null;
+        }
+        List<String> genres = artist.attributes().genreNames();
+        return new ArtistDto(
+                ExternalRef.appleMusic(artist.id()).toString(),
+                artist.attributes().name(),
+                genres == null || genres.isEmpty() ? "" : genres.getFirst(),
+                null, null, null, null,
+                Math.max(0, 100 - place));
+    }
+
+    /** The portrait at the size a row or a header shows, or null when Apple has none. */
+    public static String portraitOf(AppleMusicResponses.Artist artist) {
+        return artist == null || artist.attributes() == null || artist.attributes().artwork() == null
+                ? null
+                : sized(artist.attributes().artwork().url(), PORTRAIT_SIZE);
+    }
+
+    /**
+     * An artist's records with their type, newest first, one row for each record.
+     *
+     * <p>Apple writes the type into the title, " - Single" or " - EP", and lists the clean and
+     * the explicit version of a record as two albums that differ in nothing shown here.
+     */
+    public static List<AlbumDto> toDiscography(List<AppleMusicResponses.Album> albums) {
+        Map<String, AlbumDto> byRecord = new LinkedHashMap<>();
+        albums.stream()
+                .filter(album -> album != null && album.attributes() != null)
+                .sorted(Comparator.comparing(
+                        (AppleMusicResponses.Album album) -> album.attributes().releaseDate(),
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(AppleMusicMapper::toAlbumDto)
+                .filter(Objects::nonNull)
+                .forEach(album -> byRecord.putIfAbsent(
+                        album.title().toLowerCase(Locale.ROOT) + '|' + album.year(),
+                        new AlbumDto(album.albumId(), album.title(), album.artistName(), album.year(),
+                                typeOf(album.title()), album.coverArtUrl(), album.coverArtTemplate())));
+        return List.copyOf(byRecord.values());
+    }
+
+    private static String typeOf(String title) {
+        if (title.endsWith(" - Single")) {
+            return "Single";
+        }
+        return title.endsWith(" - EP") ? "EP" : "Album";
     }
 
     /**

@@ -22,7 +22,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Release metadata from MusicBrainz, mirrored and cached locally.
@@ -34,6 +33,9 @@ import java.util.UUID;
 @RequestMapping("/api/v1/metadata")
 @Tag(name = "Metadata")
 public interface MetadataApi {
+
+    /** An Apple Music artist, or a MusicBrainz one from before artists came from Apple. */
+    String ARTIST_ID = "applemusic:\\d{1,20}|(musicbrainz:)?[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
 
     @GetMapping("/search")
     @Operation(summary = "Search releases by artist, title or catalog number",
@@ -79,8 +81,9 @@ public interface MetadataApi {
     @Operation(
             summary = "Search artists by name",
             description = "Separate from /search on purpose. The release index matches on title, so a bare "
-                    + "band name there returns records *called* that name and nothing by the band. Results "
-                    + "carry MusicBrainz's own match score, highest first.")
+                    + "band name there returns records *called* that name and nothing by the band. Answered "
+                    + "from Apple Music, and from MusicBrainz when Apple has nothing. `mbid` is what the "
+                    + "other artist endpoints take, whichever catalogue it came from. Best match first.")
     @ApiResponse(responseCode = "200", description = "Matching artists, possibly empty")
     @ApiResponse(responseCode = "429", description = "Per-IP rate limit exceeded")
     @ApiResponse(responseCode = "502", description = "MusicBrainz is unreachable")
@@ -99,7 +102,8 @@ public interface MetadataApi {
                     + "artist genuinely has no picture; clients fall back to the initial.")
     @ApiResponse(responseCode = "200", description = "The portrait, or null when there is none")
     @ApiResponse(responseCode = "429", description = "Per-IP rate limit exceeded")
-    ResponseEntity<ArtistImageDto> artistImage(@PathVariable UUID mbid);
+    ResponseEntity<ArtistImageDto> artistImage(
+            @PathVariable @Pattern(regexp = ARTIST_ID, message = "Not an artist id") String mbid);
 
     @GetMapping("/artists/{mbid}/albums")
     @Operation(
@@ -110,7 +114,7 @@ public interface MetadataApi {
     @ApiResponse(responseCode = "200", description = "A page of the discography")
     @ApiResponse(responseCode = "502", description = "MusicBrainz is unreachable")
     ResponseEntity<DiscographyDto> albumsOfArtist(
-            @PathVariable UUID mbid,
+            @PathVariable @Pattern(regexp = ARTIST_ID, message = "Not an artist id") String mbid,
             @RequestParam(value = "type", required = false) @Size(max = 30) String primaryType,
             @RequestParam(value = "limit", defaultValue = "25") @Min(1) @Max(100) int limit);
 

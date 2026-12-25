@@ -9,6 +9,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,6 +37,12 @@ public class AppleMusicClient {
      * shorter one.
      */
     private static final int MAX_PAGE = 25;
+
+    /** Apple's ceiling for a page of an artist's albums. */
+    private static final int ARTIST_ALBUMS_PAGE = 100;
+
+    /** Five hundred records and singles. Past that, a discography screen is no longer being read. */
+    private static final int MAX_ARTIST_ALBUM_PAGES = 5;
 
     private final RestClient restClient;
     private final AppleMusicProperties properties;
@@ -70,6 +77,95 @@ public class AppleMusicClient {
         } catch (RestClientException e) {
             throw new UpstreamUnavailableException("Apple Music", e);
         }
+    }
+
+    /** Artists matching a name, in Apple's own relevance order. Empty with no signing key. */
+    public List<AppleMusicResponses.Artist> searchArtists(String query, int limit) {
+        if (!properties.configured()) {
+            return List.of();
+        }
+        try {
+            AppleMusicResponses.SearchResponse response = restClient
+                    .get()
+                    .uri(uri -> uri.path("/v1/catalog/{storefront}/search")
+                            .queryParam("term", query)
+                            .queryParam("types", "artists")
+                            .queryParam("limit", Math.min(limit, MAX_PAGE))
+                            .build(properties.storefront()))
+                    .retrieve()
+                    .body(AppleMusicResponses.SearchResponse.class);
+            return response == null
+                            || response.results() == null
+                            || response.results().artists() == null
+                            || response.results().artists().data() == null
+                    ? List.of()
+                    : response.results().artists().data();
+        } catch (RestClientException e) {
+            throw new UpstreamUnavailableException("Apple Music", e);
+        }
+    }
+
+    /** One artist by Apple id, for the portrait. Empty for an id Apple does not have. */
+    @Cacheable(cacheNames = CacheConfig.APPLE_ARTIST)
+    public Optional<AppleMusicResponses.Artist> artist(String id) {
+        if (!properties.configured()) {
+            return Optional.empty();
+        }
+        try {
+            AppleMusicResponses.ArtistData response = restClient
+                    .get()
+                    .uri(uri -> uri.path("/v1/catalog/{storefront}/artists/{id}")
+                            .build(properties.storefront(), id))
+                    .retrieve()
+                    .body(AppleMusicResponses.ArtistData.class);
+            return response == null || response.data() == null || response.data().isEmpty()
+                    ? Optional.empty()
+                    : Optional.ofNullable(response.data().getFirst());
+        } catch (HttpClientErrorException.NotFound e) {
+            return Optional.empty();
+        } catch (RestClientException e) {
+            throw new UpstreamUnavailableException("Apple Music", e);
+        }
+    }
+
+    /**
+     * Everything Apple lists by one artist: albums, EPs and singles together.
+     *
+     * <p>Cached whole, because Apple cannot narrow it by type and a discography screen asks
+     * once per type. A page that fails fails the lot: a discography cut short without saying
+     * so would be kept for a day.
+     */
+    @Cacheable(cacheNames = CacheConfig.APPLE_ARTIST_ALBUMS)
+    public List<AppleMusicResponses.Album> albumsOfArtist(String id) {
+        if (!properties.configured()) {
+            return List.of();
+        }
+        List<AppleMusicResponses.Album> albums = new ArrayList<>();
+        try {
+            for (int page = 0; page < MAX_ARTIST_ALBUM_PAGES; page++) {
+                int offset = page * ARTIST_ALBUMS_PAGE;
+                AppleMusicResponses.AlbumPage response = restClient
+                        .get()
+                        .uri(uri -> uri.path("/v1/catalog/{storefront}/artists/{id}/albums")
+                                .queryParam("limit", ARTIST_ALBUMS_PAGE)
+                                .queryParam("offset", offset)
+                                .build(properties.storefront(), id))
+                        .retrieve()
+                        .body(AppleMusicResponses.AlbumPage.class);
+                if (response == null || response.data() == null) {
+                    break;
+                }
+                albums.addAll(response.data());
+                if (response.next() == null) {
+                    break;
+                }
+            }
+        } catch (HttpClientErrorException.NotFound e) {
+            return List.copyOf(albums);
+        } catch (RestClientException e) {
+            throw new UpstreamUnavailableException("Apple Music", e);
+        }
+        return List.copyOf(albums);
     }
 
     /**

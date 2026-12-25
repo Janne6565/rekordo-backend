@@ -89,6 +89,29 @@ class AppleMusicClientTest {
     }
 
     @Test
+    void readsEveryPageOfAnArtistsAlbums() {
+        AppleMusicClient client = client();
+        String albums = BASE + "/v1/catalog/de/artists/7/albums?limit=100&offset=";
+        server.expect(requestTo(albums + "0")).andRespond(withSuccess(
+                "{\"data\":[{\"id\":\"1\",\"attributes\":{\"name\":\"A\"}}],\"next\":\"/more\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(albums + "100")).andRespond(withSuccess(
+                "{\"data\":[{\"id\":\"2\",\"attributes\":{\"name\":\"B\"}}]}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.albumsOfArtist("7")).extracting(AppleMusicResponses.Album::id).containsExactly("1", "2");
+        server.verify();
+    }
+
+    @Test
+    void searchesArtistsAndTreatsAMissingKeyAsNoMatches() {
+        AppleMusicClient client = client();
+        server.expect(requestTo(Matchers.startsWith(BASE + "/v1/catalog/de/search")))
+                .andExpect(queryParam("types", "artists"))
+                .andRespond(withSuccess("{\"results\":{}}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.searchArtists("qwertyuiop", 8)).isEmpty();
+    }
+
+    @Test
     void readsAnAlbumThatHasNoReleaseDate() {
         // releaseDate, recordLabel and upc are all optional in Apple's schema. An album
         // missing them is ordinary, not broken, and must not take the search down with it.

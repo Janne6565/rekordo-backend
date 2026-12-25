@@ -16,7 +16,6 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @Validated
@@ -47,12 +46,12 @@ public class MetadataController implements MetadataApi {
     }
 
     @Override
-    public ResponseEntity<ArtistImageDto> artistImage(UUID mbid) {
+    public ResponseEntity<ArtistImageDto> artistImage(String mbid) {
         return ResponseEntity.ok(metadataService.artistImage(mbid));
     }
 
     @Override
-    public ResponseEntity<DiscographyDto> albumsOfArtist(UUID mbid, String primaryType, int limit) {
+    public ResponseEntity<DiscographyDto> albumsOfArtist(String mbid, String primaryType, int limit) {
         MetadataService.Discography discography = metadataService.albumsOfArtist(mbid, primaryType, limit);
         return ResponseEntity.ok(new DiscographyDto(discography.albums(), discography.total()));
     }

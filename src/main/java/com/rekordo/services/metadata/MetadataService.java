@@ -45,6 +45,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
  * The read side of the catalog: search, barcode lookup and single-release detail, backed by
@@ -216,6 +217,10 @@ public class MetadataService {
     /**
      * Artists matching a name, most confident first.
      *
+     * <p>From Apple Music, like the records they are listed above, so that somebody's records
+     * and their discography carry the same ids. MusicBrainz answers when Apple has nothing, is
+     * unreachable or has no key here.
+     *
      * Kept separate from {@link #search} rather than merged into it: they are two upstream
      * requests a second apart, and a client that renders artists the moment they land reads
      * as faster than one that waits to show both at once.
@@ -223,6 +228,10 @@ public class MetadataService {
     @Cacheable(cacheNames = CacheConfig.ARTIST_SEARCH)
     @Transactional(readOnly = true)
     public List<ArtistDto> searchArtists(String query, int limit) {
+        List<ArtistDto> fromApple = artistsFromAppleMusic(query, limit);
+        if (!fromApple.isEmpty()) {
+            return fromApple;
+        }
         return musicBrainzClient.searchArtists(query, limit).stream()
                 .map(MetadataMapper::toArtistDto)
                 .filter(java.util.Objects::nonNull)
@@ -231,8 +240,23 @@ public class MetadataService {
                 .toList();
     }
 
+    private List<ArtistDto> artistsFromAppleMusic(String query, int limit) {
+        try {
+            List<AppleMusicResponses.Artist> found = appleMusicClient.searchArtists(query, limit);
+            return IntStream.range(0, found.size())
+                    .mapToObj(place -> AppleMusicMapper.toArtistDto(found.get(place), place))
+                    .filter(Objects::nonNull)
+                    .toList();
+        } catch (UpstreamUnavailableException e) {
+            log.warn("Apple Music is unreachable, asking MusicBrainz for artists: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
     /**
      * One artist's portrait, resolved once and then free.
+     *
+     * <p>An Apple artist brings their own. The rest of this is about MusicBrainz artists.
      *
      * <p>Two upstream calls the first time: MusicBrainz's {@code discogs} URL relation says
      * which Discogs artist this is, and that artist carries the pictures. Matching the two
@@ -249,7 +273,12 @@ public class MetadataService {
      * the next caller tries again.
      */
     @Transactional
-    public ArtistImageDto artistImage(UUID mbid) {
+    public ArtistImageDto artistImage(String artistId) {
+        ExternalRef ref = ExternalRef.parse(artistId);
+        if (ref.source() == ReleaseSource.APPLE_MUSIC) {
+            return new ArtistImageDto(applePortrait(ref.id()));
+        }
+        UUID mbid = UUID.fromString(ref.id());
         Optional<ArtistImageEntity> cached = artistImageRepository.findById(mbid);
         if (cached.isPresent()) {
             return new ArtistImageDto(cached.get().getImageUrl());
@@ -280,6 +309,15 @@ public class MetadataService {
         return new ArtistImageDto(entity.getImageUrl());
     }
 
+    private String applePortrait(String id) {
+        try {
+            return appleMusicClient.artist(id).map(AppleMusicMapper::portraitOf).orElse(null);
+        } catch (UpstreamUnavailableException e) {
+            log.debug("Could not resolve a portrait for Apple artist {}: {}", id, e.getMessage());
+            return null;
+        }
+    }
+
     /**
      * One artist's discography, narrowed to a primary type.
      *
@@ -288,8 +326,17 @@ public class MetadataService {
      */
     @Cacheable(cacheNames = CacheConfig.ARTIST_DISCOGRAPHY)
     @Transactional(readOnly = true)
-    public Discography albumsOfArtist(UUID artistMbid, String primaryType, int limit) {
-        String query = primaryType == null || primaryType.isBlank()
+    public Discography albumsOfArtist(String artistId, String primaryType, int limit) {
+        ExternalRef ref = ExternalRef.parse(artistId);
+        boolean everything = primaryType == null || primaryType.isBlank();
+        if (ref.source() == ReleaseSource.APPLE_MUSIC) {
+            List<AlbumDto> matching = AppleMusicMapper.toDiscography(appleMusicClient.albumsOfArtist(ref.id())).stream()
+                    .filter(album -> everything || primaryType.equalsIgnoreCase(album.primaryType()))
+                    .toList();
+            return new Discography(matching.stream().limit(limit).toList(), matching.size());
+        }
+        String artistMbid = ref.id();
+        String query = everything
                 ? "arid:" + artistMbid
                 // Quoted so a two-word type cannot be split into two terms by Lucene.
                 : "arid:" + artistMbid + " AND primarytype:\"" + primaryType + "\"";

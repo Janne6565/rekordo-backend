@@ -75,6 +75,12 @@ public class CacheConfig {
      */
     public static final String APPLE_ALBUM_TRACKS = "appleAlbumTracks";
 
+    /** One Apple artist, for the portrait beside each search result. */
+    public static final String APPLE_ARTIST = "appleArtist";
+
+    /** Everything Apple lists by one artist, which every type tab is cut from. */
+    public static final String APPLE_ARTIST_ALBUMS = "appleArtistAlbums";
+
     @Bean
     public CacheManager cacheManager() {
         CaffeineCacheManager manager = new CaffeineCacheManager();
@@ -89,6 +95,8 @@ public class CacheConfig {
         manager.registerCustomCache(ARTIST_SEARCH, spec(2_000, Duration.ofHours(6)));
         manager.registerCustomCache(ALBUM_SEARCH, spec(2_000, Duration.ofHours(6)));
         manager.registerCustomCache(APPLE_ALBUM_TRACKS, spec(2_000, Duration.ofDays(7)));
+        manager.registerCustomCache(APPLE_ARTIST, spec(5_000, Duration.ofDays(7)));
+        manager.registerCustomCache(APPLE_ARTIST_ALBUMS, spec(500, Duration.ofHours(24)));
         return manager;
     }
 

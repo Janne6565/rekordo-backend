@@ -126,7 +126,7 @@ public final class MetadataMapper {
         }
         MusicBrainzResponses.LifeSpan span = artist.lifeSpan();
         return new ArtistDto(
-                UUID.fromString(artist.id()),
+                artist.id(),
                 artist.name(),
                 // Blank rather than null when absent, so a client never renders "null".
                 artist.disambiguation() == null ? "" : artist.disambiguation(),

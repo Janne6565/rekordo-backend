@@ -14,7 +14,22 @@ public final class AppleMusicResponses {
     public record AlbumsResponse(List<Album> data) {
     }
 
-    public record Results(AlbumData albums) {
+    /** Only the types a search asked for are set, and only when they matched. */
+    public record Results(AlbumData albums, ArtistData artists) {
+    }
+
+    /** Artists from a search, or a list of one when fetched by id. */
+    public record ArtistData(List<Artist> data) {
+    }
+
+    public record Artist(String id, ArtistAttributes attributes) {
+    }
+
+    public record ArtistAttributes(String name, List<String> genreNames, Artwork artwork) {
+    }
+
+    /** One page of an artist's albums. {@code next} is absent on the last one. */
+    public record AlbumPage(List<Album> data, String next) {
     }
 
     public record AlbumData(List<Album> data) {

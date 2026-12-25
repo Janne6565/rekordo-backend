@@ -1,6 +1,5 @@
 package com.rekordo.model.core;
 
-import java.util.UUID;
 
 /**
  * An artist as a search result and as the header of screen 10c/10d.
@@ -15,7 +14,12 @@ import java.util.UUID;
  * "Anyone's Daughter" when both were returned.
  */
 public record ArtistDto(
-        UUID mbid,
+        /**
+         * What the artist is asked for by: {@code applemusic:} and Apple's id, or a bare
+         * MusicBrainz id. The name is from when there was only MusicBrainz, and every
+         * installed app reads it.
+         */
+        String mbid,
         String name,
         String disambiguation,
         /** "Group" or "Person", as MusicBrainz classifies it. Null when unknown. */
