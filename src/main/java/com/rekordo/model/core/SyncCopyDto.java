@@ -71,7 +71,14 @@ public record SyncCopyDto(
         String notes,
         /** The other version of the notes this record knows about; derived by the merge. */
         String notesConflict,
-        Integer rating,
+        /**
+         * Half a star to five, in halves, or null while nobody has rated the copy.
+         *
+         * Not an Integer, which would take a 4.5 without complaint and store a 4: the value
+         * would change on its way through while its clock stayed the same, and two devices
+         * holding different ratings under one clock never find back together.
+         */
+        Double rating,
         /**
          * Withheld from everybody but the owner, whatever the sharing settings say.
          *

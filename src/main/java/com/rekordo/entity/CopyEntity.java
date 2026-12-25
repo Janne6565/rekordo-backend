@@ -108,7 +108,8 @@ public class CopyEntity {
     @Column(name = "notes_conflict")
     private String notesConflict;
 
-    private Integer rating;
+    /** Half a star to five, in halves (V50), or null while nobody has rated the copy. */
+    private Double rating;
 
     @Column(name = "created_at", nullable = false)
     private Long createdAt;
