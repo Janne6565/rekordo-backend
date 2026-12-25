@@ -102,7 +102,7 @@ public final class CopyMerge {
                 (String) values.get("purchasedAt"),
                 winningNotes,
                 losingNotes(local, remote, winningNotes),
-                (Integer) values.get("rating"),
+                (Double) values.get("rating"),
                 (Boolean) values.get("hidden"),
                 (Integer) values.get("sortIndex"),
                 // The same record cannot have been created twice, so the earlier timestamp

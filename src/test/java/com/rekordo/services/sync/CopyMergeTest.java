@@ -94,6 +94,29 @@ class CopyMergeTest {
     }
 
     @Test
+    void keepsAHalfStarOnItsWayThrough() throws IOException {
+        // The fixture cannot catch this one: read into an Integer, a 4.5 becomes a 4 on both
+        // sides of the comparison, and the two agree with each other about the wrong value.
+        SyncCopyDto rated = MAPPER.readValue(
+                """
+                {"id":"c1","rating":4.5,"currency":"EUR","createdAt":1,"fieldClocks":{"rating":"2"}}
+                """,
+                SyncCopyDto.class);
+        SyncCopyDto older = MAPPER.readValue(
+                """
+                {"id":"c1","rating":4,"currency":"EUR","createdAt":1,"fieldClocks":{"rating":"1"}}
+                """,
+                SyncCopyDto.class);
+
+        SyncCopyDto merged = CopyMerge.merge(older, rated);
+
+        assertThat(merged.rating()).isEqualTo(4.5);
+        assertThat(MAPPER.valueToTree(merged).get("rating").asDouble()).isEqualTo(4.5);
+        // What every client sent until now, and still sends for a whole number of stars.
+        assertThat(older.rating()).isEqualTo(4);
+    }
+
+    @Test
     void refusesToMergeNothing() {
         assertThatThrownBy(() -> CopyMerge.merge(null, null)).isInstanceOf(IllegalArgumentException.class);
     }
