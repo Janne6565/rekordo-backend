@@ -19,7 +19,6 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -72,13 +71,15 @@ class AdminAuthServiceTest {
     void sendsTheBrowserToAuthentikWithItsOwnCallback() {
         when(oauthService.issueState(any(), any())).thenReturn(new OAuthService.PendingState("st", "bind"));
 
-        OAuthService.Authorization authorization = service().begin();
+        OAuthService.Authorization authorization = service().begin(false);
 
         assertThat(authorization.binding()).isEqualTo("bind");
         assertThat(authorization.url())
                 .startsWith("https://sso.example/authorize?client_id=rekordo-admin")
                 .contains("redirect_uri=https://rekordo.example/api/v1/admin/auth/callback")
-                .contains("state=st");
+                .contains("state=st")
+                .doesNotContain("prompt");
+        assertThat(service().begin(true).url()).endsWith("&prompt=login");
     }
 
     @Test
@@ -86,7 +87,7 @@ class AdminAuthServiceTest {
         claims = """
                 {"sub":"abc","aud":"rekordo-admin","name":"Janne","groups":["other","rekordo-admins"]}""";
 
-        String session = service().complete("code", "st", "bind").orElseThrow();
+        String session = service().complete("code", "st", "bind").session();
 
         assertThat(jwtService.parseAdmin(session)).get().extracting("name").isEqualTo("Janne");
         assertThat(jwtService.parse(session, TokenType.ACCESS)).isEmpty();
@@ -97,11 +98,11 @@ class AdminAuthServiceTest {
     void turnsAwaySomebodyOutsideTheGroup() {
         claims = """
                 {"sub":"abc","aud":"rekordo-admin","name":"Eve","groups":["rekordo-admins-not"]}""";
-        assertThat(service().complete("code", "st", "bind")).isEqualTo(Optional.empty());
+        assertThat(service().complete("code", "st", "bind")).isEqualTo(new AdminAuthService.SignIn("Eve", null));
 
         claims = """
                 {"sub":"abc","aud":"rekordo-admin","name":"Eve"}""";
-        assertThat(service().complete("code", "st", "bind")).isEmpty();
+        assertThat(service().complete("code", "st", "bind").session()).isNull();
     }
 
     @Test

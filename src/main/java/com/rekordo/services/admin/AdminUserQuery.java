@@ -79,12 +79,19 @@ public class AdminUserQuery {
                 .single();
     }
 
-    public AdminOverviewDto totals() {
+    public AdminOverviewDto totals(long quotaPerUser) {
         return jdbcClient
                 .sql("""
                         SELECT (SELECT COUNT(*) FROM users) AS users,
+                               (SELECT COUNT(*) FROM users WHERE handle IS NOT NULL) AS with_handle,
+                               (SELECT COUNT(*) FROM users WHERE avatar_key IS NOT NULL) AS with_avatar,
+                               COUNT(DISTINCT user_id) AS with_photos,
                                (SELECT COUNT(*) FROM copies WHERE deleted_at IS NULL) AS copies,
+                               (SELECT COALESCE(MAX(n), 0) FROM (SELECT COUNT(*) AS n FROM copies
+                                 WHERE deleted_at IS NULL GROUP BY user_id) c) AS most_copies,
                                (SELECT COUNT(*) FROM wishlist_items WHERE deleted_at IS NULL) AS wishes,
+                               (SELECT COALESCE(MAX(n), 0) FROM (SELECT COUNT(*) AS n FROM wishlist_items
+                                 WHERE deleted_at IS NULL GROUP BY user_id) w) AS most_wishes,
                                COUNT(*) AS photos,
                                COALESCE(SUM(byte_size), 0)
                                  + (SELECT COALESCE(SUM(avatar_bytes), 0) FROM users WHERE avatar_key IS NOT NULL)
@@ -93,10 +100,16 @@ public class AdminUserQuery {
                         """)
                 .query((row, index) -> new AdminOverviewDto(
                         row.getLong("users"),
+                        row.getLong("with_handle"),
+                        row.getLong("with_avatar"),
+                        row.getLong("with_photos"),
                         row.getLong("copies"),
+                        row.getLong("most_copies"),
                         row.getLong("wishes"),
+                        row.getLong("most_wishes"),
                         row.getLong("photos"),
-                        row.getLong("storage")))
+                        row.getLong("storage"),
+                        row.getLong("users") * quotaPerUser))
                 .single();
     }
 

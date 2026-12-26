@@ -19,7 +19,6 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * Signing the operator in, through Authentik and nothing else.
@@ -46,27 +45,31 @@ public class AdminAuthService {
         return properties.configured();
     }
 
-    public OAuthService.Authorization begin() {
+    /**
+     * @param switchAccount asks Authentik for the password again instead of reusing whoever is
+     *                      signed in there, which is the only way out of having the wrong account
+     */
+    public OAuthService.Authorization begin(boolean switchAccount) {
         OAuthService.PendingState pending = oauthService.issueState(FLOW, OAuthClient.WEB);
-        String url = UriComponentsBuilder.fromUriString(properties.authorizeUrl())
+        UriComponentsBuilder url = UriComponentsBuilder.fromUriString(properties.authorizeUrl())
                 .queryParam("client_id", properties.clientId())
                 .queryParam("redirect_uri", appUrl("/api/v1/admin/auth/callback"))
                 .queryParam("response_type", "code")
                 .queryParam("scope", "openid profile")
-                .queryParam("state", pending.state())
-                .build()
-                .encode()
-                .toUriString();
-        return new OAuthService.Authorization(url, pending.binding());
+                .queryParam("state", pending.state());
+        if (switchAccount) {
+            url.queryParam("prompt", "login");
+        }
+        return new OAuthService.Authorization(url.build().encode().toUriString(), pending.binding());
     }
 
     /**
      * Finishes the flow.
      *
-     * @return the session token, or empty when the person is real but not in the group
+     * @return who it was, with a session only when they are in the group
      * @throws OAuthFailedException when the flow itself does not hold up
      */
-    public Optional<String> complete(String code, String state, String binding) {
+    public SignIn complete(String code, String state, String binding) {
         oauthService.consumeState(FLOW, state, binding);
         AdminIdentity identity = AdminIdentity.read(exchange(code));
         if (!identity.audience().contains(properties.clientId())) {
@@ -74,12 +77,16 @@ public class AdminAuthService {
         }
         if (!identity.groups().contains(properties.group())) {
             log.warn("Admin sign-in refused: {} is not in {}", identity.name(), properties.group());
-            return Optional.empty();
+            return new SignIn(identity.name(), null);
         }
         log.info("Admin {} signed in", identity.name());
-        return Optional.of(
+        return new SignIn(
+                identity.name(),
                 jwtService.issueAdminToken(identity.subject(), identity.name(), properties.sessionTtl()));
     }
+
+    /** @param session null when Authentik knows them but they are not in the group */
+    public record SignIn(String name, String session) {}
 
     /** A page of the web app, on the one origin this environment calls its own. */
     public String appUrl(String path) {

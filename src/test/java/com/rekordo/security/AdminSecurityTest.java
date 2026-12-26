@@ -48,7 +48,7 @@ class AdminSecurityTest {
 
     @BeforeEach
     void setUp() {
-        when(directory.overview()).thenReturn(new AdminOverviewDto(1, 2, 3, 4, 5));
+        when(directory.overview()).thenReturn(new AdminOverviewDto(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11));
         user = new UserEntity();
         user.setId(UUID.randomUUID());
         user.setEmail("anna@example.com");

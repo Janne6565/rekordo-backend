@@ -1,5 +1,6 @@
 package com.rekordo.services.admin;
 
+import com.rekordo.configuration.StorageProperties;
 import com.rekordo.entity.CopyEntity;
 import com.rekordo.entity.FriendshipEntity;
 import com.rekordo.entity.OAuthIdentityEntity;
@@ -66,10 +67,11 @@ public class AdminDirectoryService {
     private final OAuthIdentityRepository oauthIdentityRepository;
     private final NotificationDeviceRepository deviceRepository;
     private final StorageUsageService storageUsageService;
+    private final StorageProperties storageProperties;
     private final CopyCatalogue copyCatalogue;
 
     public AdminOverviewDto overview() {
-        return userQuery.totals();
+        return userQuery.totals(storageProperties.quotaBytes());
     }
 
     public AdminUserPageDto users(String search, AdminUserSort sort, boolean descending, int page, int size) {

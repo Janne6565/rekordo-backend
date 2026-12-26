@@ -20,12 +20,16 @@ public interface AdminAuthApi {
     @GetMapping("/login")
     @Operation(summary = "Send the browser to Authentik")
     @ApiResponse(responseCode = "302", description = "To Authentik, or back to /admin?error=unavailable")
-    ResponseEntity<Void> adminLogin();
+    ResponseEntity<Void> adminLogin(
+            @Parameter(description = "Ask for a sign-in even if Authentik still has one")
+                    @RequestParam(value = "switchAccount", defaultValue = "false")
+                    boolean switchAccount);
 
     @GetMapping("/callback")
     @Operation(
             summary = "Where Authentik sends the browser back to",
-            description = "Ends at /admin, with ?error=noAccess or ?error=failed when it did not work.")
+            description = "Ends at /admin. When it did not work, with ?error=noAccess and the account's name,"
+                    + " or ?error=failed and a reason.")
     @ApiResponse(responseCode = "302", description = "To the admin panel")
     ResponseEntity<Void> adminCallback(
             @RequestParam(value = "code", required = false) String code,
