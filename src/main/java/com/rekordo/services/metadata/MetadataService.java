@@ -749,7 +749,7 @@ public class MetadataService {
                 .findByExternalId(ref.toString())
                 .or(() -> switch (ref.source()) {
                     case MUSICBRAINZ -> musicBrainzClient.lookupRelease(ref.id()).flatMap(this::persist);
-                    // Discogs rows arrive only through search; the app has no lookup by id.
+                    // Discogs rows arrive only through search; the app looks up tracks by id, not rows.
                     case DISCOGS -> Optional.<ReleaseEntity>empty();
                     // Apple has no pressings. An Apple row exists only when a client handed
                     // one over (adoptFromClient), and then it was found above.

@@ -69,7 +69,29 @@ public final class DiscogsResponses {
      * master rather than a pressing, and this is the one way to ask about it by id --
      * everything else Discogs offers is a search.
      */
-    public record MasterResponse(Long id, String title, List<ArtistCredit> artists, List<ArtistImage> images) {}
+    public record MasterResponse(
+            Long id, String title, List<ArtistCredit> artists, List<ArtistImage> images, List<Track> tracklist) {}
+
+    /** One pressing fetched by id, read for the one thing a search result leaves out: its tracks. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ReleaseResponse(Long id, List<ReleaseFormat> formats, List<Track> tracklist) {}
+
+    /**
+     * One line of a tracklist, which is not always a track.
+     *
+     * <p>{@code type} is "track", "heading" (a caption such as "Side One") or "index" (a work
+     * whose movements are in {@code subTracks}). {@code position} is "A1" on vinyl, "5" on a
+     * CD, "2-5" or "CD2-5" on a set, and blank on a file. {@code duration} is "5:45" or blank.
+     * {@code artists} is set only where the track is credited apart from the release.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Track(
+            String position,
+            @JsonProperty("type_") String type,
+            String title,
+            String duration,
+            List<ArtistCredit> artists,
+            @JsonProperty("sub_tracks") List<Track> subTracks) {}
 
     /** Discogs credits an album to a list; the first entry is the one on the spine. */
     public record ArtistCredit(String name) {}

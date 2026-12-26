@@ -9,7 +9,10 @@ package com.rekordo.model.core;
  */
 public enum TracklistUnavailableReason {
 
-    /** A Discogs pressing. Discogs gives the app a count through search, and no lookup by id. */
+    /**
+     * No longer sent: Discogs pressings are looked up by id now. Kept because published
+     * clients know the value and the API schema names it.
+     */
     DISCOGS,
 
     /** Nothing in either catalogue matches this id, so there is nothing to read titles from. */

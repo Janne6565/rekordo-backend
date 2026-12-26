@@ -92,6 +92,33 @@ public class TrackMirror {
             }
         }
 
+        replace(entity, rows);
+    }
+
+    /** The same for a tracklist already grouped into media, which is how Discogs' is read. */
+    public void store(ReleaseEntity entity, List<TrackMediumDto> media) {
+        List<ReleaseTrackEntity> rows = new ArrayList<>();
+        for (TrackMediumDto medium : media) {
+            for (int index = 0; index < medium.tracks().size(); index++) {
+                TrackDto track = medium.tracks().get(index);
+                ReleaseTrackEntity row = new ReleaseTrackEntity();
+                row.setId(UUID.randomUUID());
+                row.setReleaseId(entity.getId());
+                row.setMediumPosition(medium.position());
+                row.setMediumFormat(medium.format());
+                row.setMediumTitle(medium.title());
+                row.setPosition(index + 1);
+                row.setNumber(track.number());
+                row.setTitle(track.title());
+                row.setLengthMs(track.lengthMs());
+                row.setArtistName(track.artistName());
+                rows.add(row);
+            }
+        }
+        replace(entity, rows);
+    }
+
+    private void replace(ReleaseEntity entity, List<ReleaseTrackEntity> rows) {
         trackRepository.deleteByReleaseId(entity.getId());
         trackRepository.saveAll(rows);
         entity.setTracksFetchedAt(Instant.now());

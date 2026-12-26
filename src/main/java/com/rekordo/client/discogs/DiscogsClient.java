@@ -140,6 +140,35 @@ public class DiscogsClient {
         }
     }
 
+    /**
+     * One pressing by its id, for its tracklist. Empty for an id Discogs does not have.
+     *
+     * <p>Needs the token: Discogs answers an anonymous lookup with 401. Callers check
+     * {@link #looksUpById} first, because without it empty does not mean "no such pressing".
+     */
+    public Optional<DiscogsResponses.ReleaseResponse> release(long releaseId) {
+        if (!looksUpById()) {
+            return Optional.empty();
+        }
+        pacer.awaitSlot();
+        try {
+            return Optional.ofNullable(restClient
+                    .get()
+                    .uri(uri -> uri.path("/releases/{id}").build(releaseId))
+                    .retrieve()
+                    .body(DiscogsResponses.ReleaseResponse.class));
+        } catch (HttpClientErrorException.NotFound e) {
+            return Optional.empty();
+        } catch (RestClientException e) {
+            throw new UpstreamUnavailableException("Discogs", e);
+        }
+    }
+
+    /** Whether a lookup by id can be answered at all in this deployment. */
+    public boolean looksUpById() {
+        return properties.authenticated();
+    }
+
     /** The sleeve to draw for an album, chosen the same way an artist's portrait is. */
     public Optional<String> coverOf(DiscogsResponses.MasterResponse master) {
         return master == null ? Optional.empty() : preferredImage(master.images());

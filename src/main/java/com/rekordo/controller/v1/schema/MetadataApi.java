@@ -167,8 +167,8 @@ public interface MetadataApi {
     @GetMapping("/releases/{releaseId}/tracks")
     @Operation(
             summary = "One release's tracklist",
-            description = "Read from the mirror, and from MusicBrainz exactly once per release — "
-                    + "the upstream is paced at one request per second, so a detail sheet that "
+            description = "Read from the mirror, and from MusicBrainz or Discogs exactly once per release — "
+                    + "both are paced at about one request per second, so a detail sheet that "
                     + "re-asked on every open would queue behind every search in the app. "
                     + "Numbering is the catalogue's own and is never recomputed: a double LP reads "
                     + "A1 through D6. Durations are milliseconds and are routinely absent for "
@@ -176,7 +176,9 @@ public interface MetadataApi {
                     + "release's, which is a compilation and nothing else.\n\n"
                     + "An Apple Music album (`applemusic:<id>`, which is what a copy picked from the "
                     + "album search names when no pressing was chosen) is read from Apple instead: "
-                    + "one medium per disc, numbered 1..n, with no medium format.\n\n"
+                    + "one medium per disc, numbered 1..n, with no medium format. The same goes for any other "
+                    + "album id, and for a pressing whose own catalogue lists no titles, where Apple has "
+                    + "an album of the same artist and title.\n\n"
                     + "A release with no tracklist is still a 200: `unavailableReason` says why, and "
                     + "the count the mirror already knew comes back with it, because the sheet states "
                     + "that count whether or not the titles ever arrive. Those reasons are permanent "

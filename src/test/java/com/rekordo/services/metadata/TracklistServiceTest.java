@@ -2,13 +2,17 @@ package com.rekordo.services.metadata;
 
 import com.rekordo.client.applemusic.AppleMusicClient;
 import com.rekordo.client.applemusic.AppleMusicResponses;
+import com.rekordo.client.discogs.DiscogsClient;
+import com.rekordo.client.discogs.DiscogsResponses;
 import com.rekordo.client.musicbrainz.MusicBrainzClient;
 import com.rekordo.client.musicbrainz.MusicBrainzResponses;
 import com.rekordo.entity.ReleaseEntity;
+import com.rekordo.entity.ReleaseGroupEntity;
 import com.rekordo.entity.ReleaseTrackEntity;
 import com.rekordo.model.core.Format;
 import com.rekordo.model.core.TracklistDto;
 import com.rekordo.model.core.TracklistUnavailableReason;
+import com.rekordo.repository.ReleaseGroupRepository;
 import com.rekordo.repository.ReleaseRepository;
 import com.rekordo.repository.ReleaseTrackRepository;
 import org.junit.jupiter.api.Test;
@@ -25,6 +29,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -46,7 +53,9 @@ class TracklistServiceTest {
 
     @Mock private MusicBrainzClient musicBrainzClient;
     @Mock private AppleMusicClient appleMusicClient;
+    @Mock private DiscogsClient discogsClient;
     @Mock private ReleaseRepository releaseRepository;
+    @Mock private ReleaseGroupRepository releaseGroupRepository;
     @Mock private MetadataService metadataService;
     @Mock private ReleaseTrackRepository trackRepository;
 
@@ -56,7 +65,7 @@ class TracklistServiceTest {
     private TracklistService service() {
         if (service == null) {
             trackMirror = new TrackMirror(trackRepository, releaseRepository);
-            service = new TracklistService(musicBrainzClient, appleMusicClient, releaseRepository, metadataService, trackMirror);
+            service = new TracklistService(musicBrainzClient, appleMusicClient, discogsClient, releaseRepository, releaseGroupRepository, metadataService, trackMirror);
         }
         return service;
     }
@@ -90,17 +99,111 @@ class TracklistServiceTest {
         return track;
     }
 
-    @Test
-    void a_discogs_pressing_is_a_dead_end_that_still_reports_its_count() {
+    private ReleaseEntity discogsPressing() {
         ReleaseEntity entity = release();
         entity.setExternalId("discogs:31679120");
+        entity.setTrackCount(null);
         when(releaseRepository.findByExternalId("discogs:31679120")).thenReturn(Optional.of(entity));
+        when(discogsClient.looksUpById()).thenReturn(true);
+        return entity;
+    }
+
+    private void appleHas(String name, String artist) {
+        AppleMusicResponses.Attributes attributes =
+                new AppleMusicResponses.Attributes(name, artist, null, "1959", null, null, 1, null);
+        when(appleMusicClient.searchAlbums(any(), anyInt()))
+                .thenReturn(List.of(new AppleMusicResponses.Album("77", attributes)));
+        when(appleMusicClient.albumWithTracks("77")).thenReturn(Optional.of(
+                new AppleMusicResponses.AlbumWithTracks("77", attributes, new AppleMusicResponses.Relationships(
+                        new AppleMusicResponses.TrackData(List.of(appleTrack(1, 1, "So What", artist)), null)))));
+    }
+
+    @Test
+    void aDiscogsPressingIsLookedUpOnceAndStored() {
+        ReleaseEntity entity = discogsPressing();
+        when(discogsClient.release(31679120L)).thenReturn(Optional.of(new DiscogsResponses.ReleaseResponse(
+                31679120L, null,
+                List.of(new DiscogsResponses.Track("A1", "track", "So What", "9:05", null, null)))));
+        when(trackRepository.findByReleaseIdOrderByMediumPositionAscPositionAsc(entity.getId()))
+                .thenReturn(List.of(row(entity.getId(), 1, 1, "A1", "So What", 545000, null)));
+
+        TracklistDto first = service().tracklist("discogs:31679120");
+        service().tracklist("discogs:31679120");
+
+        assertThat(first.unavailableReason()).isNull();
+        assertThat(first.media().getFirst().tracks().getFirst().number()).isEqualTo("A1");
+        assertThat(entity.getTrackCount()).isEqualTo(1);
+        verify(discogsClient).release(31679120L);
+        verify(trackRepository).saveAll(argThat(rows -> rows.iterator().next().getLengthMs() == 545_000));
+        verify(appleMusicClient, never()).searchAlbums(any(), anyInt());
+    }
+
+    @Test
+    void aPressingDiscogsListsNoTracksForIsAnsweredByApple() {
+        discogsPressing();
+        when(discogsClient.release(31679120L)).thenReturn(Optional.empty());
+        appleHas("Kind of Blue (Legacy Edition)", "Miles Davis");
 
         TracklistDto tracklist = service().tracklist("discogs:31679120");
 
-        assertThat(tracklist.unavailableReason()).isEqualTo(TracklistUnavailableReason.DISCOGS);
-        // The count is the part that is known, and 26e keeps stating it.
-        assertThat(tracklist.trackCount()).isEqualTo(5);
+        assertThat(tracklist.unavailableReason()).isNull();
+        assertThat(tracklist.media().getFirst().tracks().getFirst().title()).isEqualTo("So What");
+    }
+
+    @Test
+    void anotherRecordOnAppleIsNotTaken() {
+        discogsPressing();
+        when(discogsClient.release(31679120L)).thenReturn(Optional.empty());
+        appleHas("Kind of Blue Revisited", "Miles Davis");
+
+        assertThat(service().tracklist("discogs:31679120").unavailableReason())
+                .isEqualTo(TracklistUnavailableReason.NOT_IN_CATALOGUE);
+    }
+
+    @Test
+    void withoutATokenNothingIsMarkedAsAsked() {
+        ReleaseEntity entity = discogsPressing();
+        when(discogsClient.looksUpById()).thenReturn(false);
+
+        service().tracklist("discogs:31679120");
+
+        assertThat(entity.getTracksFetchedAt()).isNull();
+    }
+
+    /** A master and a release are both plain integers; read as a release it is another record. */
+    @Test
+    void aDiscogsAlbumIsNeverReadAsThePressingWithTheSameNumber() {
+        ReleaseEntity entity = release();
+        entity.setExternalId("discogs:62831");
+        ReleaseGroupEntity album = new ReleaseGroupEntity();
+        album.setId(entity.getReleaseGroupId());
+        album.setExternalId("discogs:62831");
+        album.setTitle("The Unforgettable Fire");
+        album.setArtistName("U2");
+        when(releaseRepository.findByExternalId("discogs:62831")).thenReturn(Optional.of(entity));
+        when(releaseGroupRepository.findByExternalId("discogs:62831")).thenReturn(Optional.of(album));
+        when(discogsClient.looksUpById()).thenReturn(true);
+        when(discogsClient.master(62831L)).thenReturn(Optional.of(new DiscogsResponses.MasterResponse(
+                62831L, null, null, null,
+                List.of(new DiscogsResponses.Track("A1", "track", "A Sort Of Homecoming", "", null, null)))));
+
+        TracklistDto tracklist = service().tracklist("discogs:62831");
+
+        assertThat(tracklist.media().getFirst().tracks().getFirst().title()).isEqualTo("A Sort Of Homecoming");
+        verify(discogsClient, never()).release(anyLong());
+    }
+
+    @Test
+    void aMusicBrainzAlbumWithNoPressingIsAnsweredByApple() {
+        ReleaseGroupEntity album = new ReleaseGroupEntity();
+        album.setId(UUID.randomUUID());
+        album.setTitle("Kind of Blue");
+        album.setArtistName("Miles Davis");
+        when(releaseRepository.findByExternalId(RELEASE_ID)).thenReturn(Optional.empty());
+        when(releaseGroupRepository.findByExternalId(RELEASE_ID)).thenReturn(Optional.of(album));
+        appleHas("Kind Of Blue", "Miles Davis");
+
+        assertThat(service().tracklist(RELEASE_ID).media()).hasSize(1);
         verify(musicBrainzClient, never()).lookupRelease(any());
     }
 

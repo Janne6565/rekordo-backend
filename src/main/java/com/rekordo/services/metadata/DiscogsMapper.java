@@ -19,6 +19,9 @@ public final class DiscogsMapper {
     /** A barcode is 8 to 14 digits once the spaces and dashes people type are removed. */
     private static final Pattern BARCODE = Pattern.compile("\\d{8,14}");
 
+    /** Marks an album id that is a masterless pressing's own id. */
+    static final String OWN_ALBUM_PREFIX = "release-";
+
     private static final String ARTIST_TITLE_SEPARATOR = " - ";
 
     /**
@@ -68,7 +71,7 @@ public final class DiscogsMapper {
      * bracket is at the end to be matched. A name that is nothing but a marker is left
      * alone rather than emptied -- a blank artist is worse than a puzzling one.
      */
-    private static String withoutDiscogsBookkeeping(String name) {
+    static String withoutDiscogsBookkeeping(String name) {
         String stripped = DISCOGS_NAME_VARIATION.matcher(name).replaceFirst("");
         stripped = DISCOGS_DISAMBIGUATION.matcher(stripped).replaceFirst("").trim();
         return stripped.isEmpty() ? name : stripped;
@@ -136,7 +139,7 @@ public final class DiscogsMapper {
     public static String albumRefOf(DiscogsResponses.SearchResult result) {
         return result.masterId() != null && result.masterId() > 0
                 ? ExternalRef.discogs(String.valueOf(result.masterId())).toString()
-                : ExternalRef.discogs("release-" + result.id()).toString();
+                : ExternalRef.discogs(OWN_ALBUM_PREFIX + result.id()).toString();
     }
 
     public static String releaseRefOf(DiscogsResponses.SearchResult result) {

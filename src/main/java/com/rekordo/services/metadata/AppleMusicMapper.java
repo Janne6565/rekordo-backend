@@ -7,6 +7,7 @@ import com.rekordo.model.core.ExternalRef;
 import com.rekordo.model.core.TrackDto;
 import com.rekordo.model.core.TrackMediumDto;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 
 /**
@@ -153,6 +155,62 @@ public final class AppleMusicMapper {
         List<TrackMediumDto> media = new ArrayList<>();
         byDisc.forEach((disc, rows) -> media.add(new TrackMediumDto(disc, null, null, List.copyOf(rows))));
         return media;
+    }
+
+    /**
+     * The album among these that is the record somebody has, or none.
+     *
+     * <p>A plain title beats an edition of it, so "Nevermind" is not answered with the forty
+     * tracks of its deluxe box while the album itself is on the list. An edition is still
+     * taken when it is all Apple sells. Anything looser than an equal title is refused: the
+     * titles of a different record look exactly as convincing as the right ones.
+     */
+    public static Optional<AppleMusicResponses.Album> sameRecord(
+            List<AppleMusicResponses.Album> albums, String artist, String title) {
+        List<AppleMusicResponses.Album> byArtist = albums.stream()
+                .filter(album -> album != null && album.id() != null && album.attributes() != null)
+                .filter(album -> sameArtist(album.attributes().artistName(), artist))
+                .toList();
+        String whole = words(title);
+        String plain = words(withoutEdition(title));
+        if (plain.isEmpty()) {
+            return Optional.empty();
+        }
+        return byArtist.stream()
+                .filter(album -> words(withoutType(album.attributes().name())).equals(whole))
+                .findFirst()
+                .or(() -> byArtist.stream()
+                        .filter(album -> words(withoutEdition(album.attributes().name())).equals(plain))
+                        .findFirst());
+    }
+
+    /** Equal, or one credit inside the other: "Various" and "Various Artists", or an added "&amp; band". */
+    private static boolean sameArtist(String one, String other) {
+        String a = ' ' + words(one) + ' ';
+        String b = ' ' + words(other) + ' ';
+        return !a.isBlank() && !b.isBlank() && (a.contains(b) || b.contains(a));
+    }
+
+    private static String withoutType(String title) {
+        return title == null ? "" : title.replaceFirst(" - (Single|EP)$", "");
+    }
+
+    private static String withoutEdition(String title) {
+        return withoutType(title).replaceAll("\\s*[(\\[][^)\\]]*[)\\]]", "");
+    }
+
+    /** Lower case, no accents, no punctuation, "and" for an ampersand. */
+    private static String words(String text) {
+        if (text == null) {
+            return "";
+        }
+        return Normalizer.normalize(text, Normalizer.Form.NFKD)
+                .replaceAll("\\p{M}", "")
+                .toLowerCase(Locale.ROOT)
+                .replace("&", " and ")
+                .replaceAll("['\u2019]", "")
+                .replaceAll("[^\\p{L}\\p{N}]+", " ")
+                .trim();
     }
 
     /**

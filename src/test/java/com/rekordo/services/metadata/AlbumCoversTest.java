@@ -192,7 +192,7 @@ class AlbumCoversTest {
                         1283634L,
                         "One More Light Live",
                         List.of(new DiscogsResponses.ArtistCredit("Linkin Park")),
-                        List.of())));
+                        List.of(), null)));
         when(discogsClient.coverOf(any())).thenReturn(Optional.of("https://img.discogs/master.jpg"));
         when(releaseGroupRepository.save(any())).thenAnswer(call -> call.getArgument(0));
 
