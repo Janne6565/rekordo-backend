@@ -40,6 +40,13 @@ class DiscogsTracklistTest {
                 .containsExactly(List.of("1"), List.of("1"));
     }
 
+    /** HIM's "Greatest Lovesongs Vol. 666": silence up to the hidden track 66. */
+    @Test
+    void aRunOfSilentTracksIsNotADisc() {
+        assertThat(numbers(DiscogsTracklist.toMedia(List.of(at("8"), at("9"), at("10-65"), at("66")), null)))
+                .containsExactly(List.of("8", "9", "10-65", "66"));
+    }
+
     @Test
     void aRecordWithABonusCdIsTwoDiscs() {
         assertThat(numbers(DiscogsTracklist.toMedia(List.of(at("A1"), at("B1"), at("1"), at("2")), null)))

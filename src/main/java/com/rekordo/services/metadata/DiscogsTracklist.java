@@ -24,6 +24,9 @@ final class DiscogsTracklist {
     /** "2-5", "CD1-12", "LP2-A3". A single letter before the dash is a side, not a disc. */
     private static final Pattern DISC_PREFIX = Pattern.compile("(\\d+|[A-Za-z]{2,}\\s?\\d*)-(.+)");
 
+    /** "10-65" straight after track 9: one line for a run of silent tracks, not disc ten. */
+    private static final Pattern RANGE = Pattern.compile("(\\d{1,3})-(\\d{1,3})");
+
     /** "A", "A1", "b2", "C1a". */
     private static final Pattern SIDE = Pattern.compile("([A-Za-z])(?![A-Za-z]).*");
 
@@ -41,15 +44,18 @@ final class DiscogsTracklist {
         }
         Map<String, List<TrackDto>> byDisc = new LinkedHashMap<>();
         String disc = "";
+        String previous = "";
         for (DiscogsResponses.Track track : flattened(tracklist)) {
             String position = track.position() == null ? "" : track.position().trim();
             // A line with no position belongs with the one above it.
-            if (!position.isEmpty() || byDisc.isEmpty()) {
+            boolean range = continuesAsRange(previous, position);
+            if (!range && (!position.isEmpty() || byDisc.isEmpty())) {
                 disc = discOf(position);
             }
+            previous = position;
             List<TrackDto> rows = byDisc.computeIfAbsent(disc, key -> new ArrayList<>());
             Matcher prefixed = DISC_PREFIX.matcher(position);
-            String number = prefixed.matches() ? prefixed.group(2) : position;
+            String number = !range && prefixed.matches() ? prefixed.group(2) : position;
             rows.add(new TrackDto(
                     number.isEmpty() ? String.valueOf(rows.size() + 1) : number,
                     track.title().trim(),
@@ -98,6 +104,16 @@ final class DiscogsTracklist {
             }
         }
         return tracks;
+    }
+
+    /** Only a number that follows on from an undashed one: on a real set every track has a dash. */
+    private static boolean continuesAsRange(String previous, String position) {
+        Matcher range = RANGE.matcher(position);
+        if (!range.matches() || !previous.matches("\\d{1,3}")) {
+            return false;
+        }
+        int from = Integer.parseInt(range.group(1));
+        return from == Integer.parseInt(previous) + 1 && Integer.parseInt(range.group(2)) > from;
     }
 
     private static String discOf(String position) {
