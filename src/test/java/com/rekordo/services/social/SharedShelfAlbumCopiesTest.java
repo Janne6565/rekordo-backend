@@ -10,10 +10,11 @@ import com.rekordo.repository.PhotoRepository;
 import com.rekordo.repository.ReleaseRepository;
 import com.rekordo.repository.UserRepository;
 import com.rekordo.repository.WishlistItemRepository;
+import com.rekordo.services.metadata.CopyCatalogue;
 import com.rekordo.services.metadata.MetadataService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -57,7 +58,14 @@ class SharedShelfAlbumCopiesTest {
     @Mock private FriendshipService friendshipService;
     @Mock private VisibilityService visibilityService;
 
-    @InjectMocks private ProfileService service;
+    private ProfileService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new ProfileService(
+                userRepository, copyRepository, wishlistItemRepository, photoRepository,
+                new CopyCatalogue(releaseRepository, metadataService), friendshipService, visibilityService);
+    }
 
     private CopyEntity albumCopy() {
         UserEntity owner = new UserEntity();

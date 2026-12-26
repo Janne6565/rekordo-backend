@@ -80,6 +80,9 @@ public interface PhotoRepository extends JpaRepository<PhotoEntity, UUID> {
             """)
     Usage sumLiveBytes(@Param("userId") UUID userId);
 
+    /** Every photo that has bytes to show, newest first: the same rows {@link #sumLiveBytes} weighs. */
+    List<PhotoEntity> findAllByUserIdAndDeletedAtIsNullAndStorageKeyIsNotNullOrderByCreatedAtDesc(UUID userId);
+
     /** The two aggregates above, named, so neither is read out of the wrong column. */
     interface Usage {
         long getBytes();

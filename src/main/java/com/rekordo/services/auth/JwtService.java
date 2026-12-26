@@ -24,6 +24,7 @@ public class JwtService {
     private static final String CLAIM_TOKEN_TYPE = "tokenType";
     private static final String CLAIM_TOKEN_VERSION = "tokenVersion";
     private static final String CLAIM_EMAIL = "email";
+    private static final String CLAIM_NAME = "name";
 
     private final SecretKey key;
     private final JwtProperties properties;
@@ -60,6 +61,39 @@ public class JwtService {
                 .compact();
     }
 
+    /**
+     * The admin panel's session. Its subject is the person's id at Authentik and never a
+     * user of this app, so it can be exchanged for nothing else: {@link #parse} refuses the
+     * type, and {@link #parseAdmin} refuses every other.
+     */
+    public String issueAdminToken(String subject, String name, Duration ttl) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .subject(subject)
+                .claim(CLAIM_TOKEN_TYPE, TokenType.ADMIN.name())
+                .claim(CLAIM_NAME, name)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(ttl)))
+                .signWith(key)
+                .compact();
+    }
+
+    /** Empty for anything that is not a live admin session. */
+    public Optional<ParsedAdmin> parseAdmin(String token) {
+        try {
+            Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            if (!TokenType.ADMIN.name().equals(claims.get(CLAIM_TOKEN_TYPE, String.class))) {
+                return Optional.empty();
+            }
+            return Optional.of(new ParsedAdmin(
+                    claims.getSubject(),
+                    claims.get(CLAIM_NAME, String.class),
+                    claims.getExpiration().toInstant()));
+        } catch (JwtException | IllegalArgumentException e) {
+            return Optional.empty();
+        }
+    }
+
     /** Empty for anything that fails to parse, is expired, or is of the wrong type. */
     public Optional<ParsedToken> parse(String token, TokenType expected) {
         try {
@@ -78,4 +112,6 @@ public class JwtService {
     }
 
     public record ParsedToken(UUID userId, int tokenVersion, String email) {}
+
+    public record ParsedAdmin(String subject, String name, Instant expiresAt) {}
 }

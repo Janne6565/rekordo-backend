@@ -36,4 +36,7 @@ public interface WishlistItemRepository extends JpaRepository<WishlistItemEntity
 
     /** Whether this album is one they have been hunting for. */
     List<WishlistItemEntity> findAllByUserIdAndAlbumIdAndDeletedAtIsNull(UUID userId, String albumId);
+
+    /** The whole wishlist, pending entries included. For the admin panel only. */
+    List<WishlistItemEntity> findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(UUID userId);
 }

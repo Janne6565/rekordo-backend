@@ -76,6 +76,38 @@ public class OAuthService {
     public Authorization authorizeUrl(String providerId, OAuthClient client, String requestHost) {
         OAuthProperties.Provider provider = require(providerId);
 
+        PendingState pending = issueState(providerId, client);
+
+        UriComponentsBuilder url = UriComponentsBuilder.fromUriString(provider.authorizeUrl())
+                .queryParam("client_id", provider.clientId())
+                .queryParam("redirect_uri", redirectUri(providerId, requestHost))
+                .queryParam("response_type", "code")
+                .queryParam("scope", provider.scope() == null ? "openid email profile" : provider.scope())
+                .queryParam("state", pending.state());
+
+        // Apple rejects a request for name or e-mail scope that does not ask for form_post,
+        // and then answers by POSTing the callback rather than redirecting to it.
+        if (provider.responseMode() != null && !provider.responseMode().isBlank()) {
+            url = url.queryParam("response_mode", provider.responseMode());
+        }
+
+        return new Authorization(
+                url.build()
+                        // Encoded, or the space in a multi-scope value ("openid email profile")
+                        // makes an invalid URI and the redirect throws before it is ever sent.
+                        .encode()
+                        .toUriString(),
+                pending.binding());
+    }
+
+    /**
+     * Records a flow that has begun, for {@link #consumeState} to finish.
+     *
+     * <p>Public for the admin panel's sign-in, which is a flow of its own and not a provider:
+     * a provider here is a button on everybody's sign-in screen, and ends in a user account.
+     */
+    @Transactional
+    public PendingState issueState(String providerId, OAuthClient client) {
         byte[] raw = new byte[32];
         RANDOM.nextBytes(raw);
         String state = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
@@ -93,27 +125,7 @@ public class OAuthService {
         entity.setExpiresAt(Instant.now().plus(STATE_LIFETIME));
         entity.setCreatedAt(Instant.now());
         stateRepository.save(entity);
-
-        UriComponentsBuilder url = UriComponentsBuilder.fromUriString(provider.authorizeUrl())
-                .queryParam("client_id", provider.clientId())
-                .queryParam("redirect_uri", redirectUri(providerId, requestHost))
-                .queryParam("response_type", "code")
-                .queryParam("scope", provider.scope() == null ? "openid email profile" : provider.scope())
-                .queryParam("state", state);
-
-        // Apple rejects a request for name or e-mail scope that does not ask for form_post,
-        // and then answers by POSTing the callback rather than redirecting to it.
-        if (provider.responseMode() != null && !provider.responseMode().isBlank()) {
-            url = url.queryParam("response_mode", provider.responseMode());
-        }
-
-        return new Authorization(
-                url.build()
-                        // Encoded, or the space in a multi-scope value ("openid email profile")
-                        // makes an invalid URI and the redirect throws before it is ever sent.
-                        .encode()
-                        .toUriString(),
-                binding);
+        return new PendingState(state, binding);
     }
 
     /**
@@ -318,6 +330,12 @@ public class OAuthService {
      * @param binding the secret their browser has to present again at the callback
      */
     public record Authorization(String url, String binding) {}
+
+    /**
+     * @param state what travels through the provider
+     * @param binding what stays in the browser that started the flow
+     */
+    public record PendingState(String state, String binding) {}
 
     /**
      * @param subject the provider's stable id — the only field safe to key an account on

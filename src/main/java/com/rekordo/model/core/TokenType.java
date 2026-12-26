@@ -6,5 +6,7 @@ package com.rekordo.model.core;
  */
 public enum TokenType {
     ACCESS,
-    REFRESH
+    REFRESH,
+    /** The operator's session on the admin panel. Names no account of this app at all. */
+    ADMIN
 }

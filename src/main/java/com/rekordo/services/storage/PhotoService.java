@@ -179,10 +179,29 @@ public class PhotoService {
             log.warn("Photo {} refused to viewer {}", photoId, viewerId);
             throw new PhotoNotFoundException(photoId);
         }
+        return open(entity);
+    }
+
+    /**
+     * The bytes for the operator, past every sharing setting.
+     *
+     * <p>A method of its own rather than a flag on {@link #download}, so that no viewer can
+     * ever be mistaken for one. Only the admin API calls it, behind its own sign-in.
+     */
+    @Transactional(readOnly = true)
+    public Download downloadForOperator(UUID photoId) {
+        return photoRepository
+                .findById(photoId)
+                .filter(photo -> photo.getDeletedAt() == null && photo.getStorageKey() != null)
+                .map(this::open)
+                .orElseThrow(() -> new PhotoNotFoundException(photoId));
+    }
+
+    private Download open(PhotoEntity photo) {
         return new Download(
-                storageService.get(entity.getStorageKey()),
-                servableType(entity.getContentType()),
-                entity.getByteSize());
+                storageService.get(photo.getStorageKey()),
+                servableType(photo.getContentType()),
+                photo.getByteSize());
     }
 
     private boolean maySee(UUID viewerId, PhotoEntity photo) {

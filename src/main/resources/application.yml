@@ -129,6 +129,18 @@ rekordo:
         # Apple rejects a name/e-mail scope request that does not ask for form_post, and
         # then answers by POSTing the callback instead of redirecting to it.
         response-mode: form_post
+  admin:
+    # The operator's panel at /admin. Its sign-in is Authentik's and has nothing to do with
+    # the accounts above: it is not listed under oauth.providers because every entry there
+    # is a button on the public sign-in screen. Blank credentials switch the sign-in off.
+    client-id: ${MC_ADMIN_OIDC_CLIENT_ID:}
+    client-secret: ${MC_ADMIN_OIDC_CLIENT_SECRET:}
+    authorize-url: ${MC_ADMIN_OIDC_AUTHORIZE_URL:https://sso.jannekeipert.de/application/o/authorize/}
+    token-url: ${MC_ADMIN_OIDC_TOKEN_URL:https://sso.jannekeipert.de/application/o/token/}
+    # Membership is checked here as well as by Authentik's own policy on the application.
+    group: rekordo-admins
+    # How long one sign-in lasts, and so also how long a removed member keeps access.
+    session-ttl: PT8H
   storage:
     endpoint: ${MC_MINIO_ENDPOINT:http://localhost:9000}
     access-key: ${MC_MINIO_ACCESS_KEY:musiccollector}

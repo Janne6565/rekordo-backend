@@ -3,10 +3,8 @@ package com.rekordo.services.social;
 import com.rekordo.entity.CopyEntity;
 import com.rekordo.entity.FriendshipEntity;
 import com.rekordo.entity.PhotoEntity;
-import com.rekordo.entity.ReleaseEntity;
 import com.rekordo.entity.UserEntity;
 import com.rekordo.entity.WishlistItemEntity;
-import com.rekordo.model.core.Format;
 import com.rekordo.model.core.FriendRequestDto;
 import com.rekordo.model.core.FriendsOverviewDto;
 import com.rekordo.model.core.ProfileDto;
@@ -20,11 +18,9 @@ import com.rekordo.model.exception.ProfileNotFoundException;
 import com.rekordo.model.exception.ProfileNotVisibleException;
 import com.rekordo.repository.CopyRepository;
 import com.rekordo.repository.PhotoRepository;
-import com.rekordo.repository.ReleaseRepository;
 import com.rekordo.repository.UserRepository;
 import com.rekordo.repository.WishlistItemRepository;
-import com.rekordo.services.metadata.MetadataMapper;
-import com.rekordo.services.metadata.MetadataService;
+import com.rekordo.services.metadata.CopyCatalogue;
 import com.rekordo.services.storage.AvatarService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -66,8 +62,7 @@ public class ProfileService {
     private final CopyRepository copyRepository;
     private final WishlistItemRepository wishlistItemRepository;
     private final PhotoRepository photoRepository;
-    private final ReleaseRepository releaseRepository;
-    private final MetadataService metadataService;
+    private final CopyCatalogue copyCatalogue;
     private final FriendshipService friendshipService;
     private final VisibilityService visibilityService;
 
@@ -124,13 +119,13 @@ public class ProfileService {
         boolean truncated = copies.size() > LIST_LIMIT;
         List<CopyEntity> shown = truncated ? copies.subList(0, LIST_LIMIT) : copies;
 
-        Map<String, ReleaseDto> releases = resolve(shown);
+        Map<String, ReleaseDto> releases = copyCatalogue.forCopies(shown);
         Map<UUID, UUID> previews = previewPhotos(owner.getId(), shown);
         List<SharedCopyDto> dtos = new ArrayList<>(shown.size());
         for (CopyEntity copy : shown) {
             dtos.add(toDto(
                     copy,
-                    releases.get(catalogueKeyOf(copy)),
+                    releases.get(CopyCatalogue.keyOf(copy)),
                     previews.get(copy.getId()),
                     prices,
                     grades,
@@ -215,41 +210,6 @@ public class ProfileService {
     }
 
     /**
-     * The release behind each copy.
-     *
-     * <p>Copies typed in by hand carry their own release facts and point at
-     * {@code local:<their own id>}, which is in no mirror and never will be, so they are
-     * derived here rather than looked up.
-     */
-    private Map<String, ReleaseDto> resolve(List<CopyEntity> copies) {
-        List<String> ids = copies.stream()
-                .map(ProfileService::catalogueKeyOf)
-                .filter(id -> id != null && !id.startsWith("local:"))
-                .distinct()
-                .toList();
-        Map<String, ReleaseDto> byId = new HashMap<>();
-        if (!ids.isEmpty()) {
-            for (ReleaseEntity release : releaseRepository.findAllByExternalIdIn(ids)) {
-                byId.put(release.getExternalId(), MetadataMapper.toDto(release, null));
-            }
-        }
-        // A copy with no pressing chosen names its album, which is a group row and not a
-        // release. Only the device that made the copy may have handed the album over as a
-        // release row; without this every other one showed on a friend's shelf as
-        // "Untitled" by "Unknown artist" with no sleeve.
-        List<String> albums = copies.stream()
-                .filter(copy -> copy.getReleaseId() == null)
-                .map(CopyEntity::getAlbumId)
-                .filter(id -> id != null && !id.startsWith("local:") && !byId.containsKey(id))
-                .distinct()
-                .toList();
-        if (!albums.isEmpty()) {
-            byId.putAll(metadataService.describeAlbums(albums));
-        }
-        return byId;
-    }
-
-    /**
      * The first photo of each copy, which is the picture that stands for it.
      *
      * The same rule as {@code copyPreviewSrc} on the clients: the copy's own first photo
@@ -290,7 +250,7 @@ public class ProfileService {
                 title,
                 artist,
                 year,
-                format(copy, release),
+                CopyCatalogue.formatOf(copy, release),
                 // `catalogArtShown`, server-side: a copy that took the archive's artwork out
                 // of its own images has done so everywhere, not only on the owner's device.
                 HIDDEN_CATALOG_ART.equalsIgnoreCase(copy.getCatalogArt()) || release == null
@@ -310,18 +270,6 @@ public class ProfileService {
     private static final String PREFERRED_CATALOG_ART = "PREFERRED";
 
     private static final String HIDDEN_CATALOG_ART = "HIDDEN";
-
-    /** The copy's own answer first, exactly as {@code copyFormat} does on the clients. */
-    private Format format(CopyEntity copy, ReleaseDto release) {
-        if (copy.getManualFormat() != null && !copy.getManualFormat().isBlank()) {
-            try {
-                return Format.valueOf(copy.getManualFormat().toUpperCase(Locale.ROOT));
-            } catch (IllegalArgumentException e) {
-                return Format.OTHER;
-            }
-        }
-        return release == null ? Format.OTHER : release.format();
-    }
 
     private UserEntity require(String handle) {
         String normalised = normalise(handle);
@@ -361,17 +309,5 @@ public class ProfileService {
             }
         }
         return "";
-    }
-
-    /**
-     * The key a copy's release facts live under: the pressing when one was chosen, the
-     * album otherwise.
-     *
-     * <p>A copy whose owner never picked a pressing still has to draw on a friend's shelf,
-     * and {@code MetadataService.getReleases} answers for an album id by describing the
-     * album itself.
-     */
-    private static String catalogueKeyOf(CopyEntity copy) {
-        return copy.getReleaseId() != null ? copy.getReleaseId() : copy.getAlbumId();
     }
 }

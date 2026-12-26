@@ -55,4 +55,7 @@ public interface CopyRepository extends JpaRepository<CopyEntity, UUID> {
      * being deleted, and a copy hidden from friends is still one of somebody's records.
      */
     long countByUserIdAndDeletedAtIsNull(UUID userId);
+
+    /** The whole shelf, hidden and pending copies included. For the admin panel only. */
+    List<CopyEntity> findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(UUID userId);
 }
