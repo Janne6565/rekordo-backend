@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -52,6 +53,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
+        // Every attempt worth limiting is a POST. GET on the confirm path only reads the
+        // signed-in account's status, and clients ask for it whenever Account opens -- counting
+        // those would spend the quota that signing in shares.
+        if (!HttpMethod.POST.matches(request.getMethod())) {
+            return true;
+        }
         String path = request.getRequestURI();
         return !(REGISTER.equals(path)
                 || LOGIN.equals(path)
