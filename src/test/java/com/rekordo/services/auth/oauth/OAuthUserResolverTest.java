@@ -1,10 +1,12 @@
 package com.rekordo.services.auth.oauth;
 
 import com.rekordo.entity.UserEntity;
+import com.rekordo.model.core.ClientPlatform;
 import com.rekordo.model.exception.OAuthFailedException;
 import com.rekordo.repository.OAuthIdentityRepository;
 import com.rekordo.repository.UserRepository;
 import com.rekordo.services.auth.ConsentService;
+import com.rekordo.services.metrics.AccountCreatedEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -65,7 +67,7 @@ class OAuthUserResolverTest {
                 .thenReturn(Optional.empty());
         when(userRepository.findByEmailIgnoreCase(ADDRESS)).thenReturn(Optional.of(existing()));
 
-        assertThatThrownBy(() -> resolver.resolve("google", identity(false)))
+        assertThatThrownBy(() -> resolver.resolve("google", identity(false), ClientPlatform.IOS))
                 .isInstanceOf(OAuthFailedException.class);
 
         verify(identityRepository, never()).save(any());
@@ -80,7 +82,7 @@ class OAuthUserResolverTest {
                 .thenReturn(Optional.empty());
         when(userRepository.findByEmailIgnoreCase(ADDRESS)).thenReturn(Optional.of(user));
 
-        assertThat(resolver.resolve("google", identity(true))).isSameAs(user);
+        assertThat(resolver.resolve("google", identity(true), ClientPlatform.IOS)).isSameAs(user);
         verify(identityRepository).save(any());
     }
 
@@ -94,7 +96,7 @@ class OAuthUserResolverTest {
         when(userRepository.findByEmailIgnoreCase(ADDRESS)).thenReturn(Optional.empty());
         when(userRepository.save(any())).thenAnswer(call -> call.getArgument(0));
 
-        assertThat(resolver.resolve("google", identity(false)).getEmailVerifiedAt()).isNull();
+        assertThat(resolver.resolve("google", identity(false), ClientPlatform.IOS).getEmailVerifiedAt()).isNull();
     }
 
     @Test
@@ -104,6 +106,34 @@ class OAuthUserResolverTest {
         when(userRepository.findByEmailIgnoreCase(ADDRESS)).thenReturn(Optional.empty());
         when(userRepository.save(any())).thenAnswer(call -> call.getArgument(0));
 
-        assertThat(resolver.resolve("google", identity(true)).getEmailVerifiedAt()).isNotNull();
+        assertThat(resolver.resolve("google", identity(true), ClientPlatform.IOS).getEmailVerifiedAt()).isNotNull();
+    }
+
+    @Test
+    void aNewAccountRemembersWhatMadeItAndIsCounted() {
+        when(identityRepository.findByProviderAndProviderSubject(anyString(), anyString()))
+                .thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase(ADDRESS)).thenReturn(Optional.empty());
+        when(userRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        UserEntity user = resolver.resolve("google", identity(true), ClientPlatform.ANDROID);
+
+        assertThat(user.getSignupMethod()).isEqualTo("google");
+        assertThat(user.getSignupPlatform()).isEqualTo(ClientPlatform.ANDROID);
+        verify(events).publishEvent(new AccountCreatedEvent("google", ClientPlatform.ANDROID));
+    }
+
+    @Test
+    void linkingAProviderToAnExistingAccountIsNotASignUp() {
+        UserEntity user = existing();
+        user.setSignupMethod(UserEntity.SIGNUP_EMAIL);
+        when(identityRepository.findByProviderAndProviderSubject(anyString(), anyString()))
+                .thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase(ADDRESS)).thenReturn(Optional.of(user));
+
+        resolver.resolve("google", identity(true), ClientPlatform.IOS);
+
+        assertThat(user.getSignupMethod()).isEqualTo(UserEntity.SIGNUP_EMAIL);
+        verify(events, never()).publishEvent(any(AccountCreatedEvent.class));
     }
 }

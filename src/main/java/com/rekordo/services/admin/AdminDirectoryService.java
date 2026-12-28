@@ -256,6 +256,8 @@ public class AdminDirectoryService {
                 person(user),
                 user.getEmailVerifiedAt() != null,
                 user.getCreatedAt(),
+                user.getSignupMethod(),
+                user.getSignupPlatform(),
                 counts.copies(),
                 counts.wishes(),
                 counts.friends(),

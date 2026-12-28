@@ -88,7 +88,9 @@ public class AccountExportService {
                         user.getDisplayName(),
                         user.getHandle(),
                         AvatarService.urlFor(user),
-                        user.getCreatedAt()),
+                        user.getCreatedAt(),
+                        user.getSignupMethod(),
+                        user.getSignupPlatform()),
                 consentService.list(user.getId()),
                 sharingService.read(user.getId()),
                 // Defaults included: a preference nobody ever changed is still a fact held

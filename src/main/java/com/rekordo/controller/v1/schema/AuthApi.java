@@ -16,6 +16,7 @@ import com.rekordo.model.core.UserDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -45,7 +46,10 @@ public interface AuthApi {
     @ApiResponse(responseCode = "429", description = "Too many attempts")
     ResponseEntity<SessionDto> register(
             @Valid @RequestBody RegisterRequest request,
-            @RequestHeader(name = "X-Token-Mode", required = false) String tokenMode);
+            @RequestHeader(name = "X-Token-Mode", required = false) String tokenMode,
+            // Not an API parameter: springdoc leaves the servlet request out of the schema.
+            // It says what the account was made on.
+            HttpServletRequest http);
 
     @PostMapping("/login")
     @Operation(summary = "Sign in", description = "Also sets the refresh cookie.")

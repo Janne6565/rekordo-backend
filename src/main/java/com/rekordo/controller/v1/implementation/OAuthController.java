@@ -5,6 +5,7 @@ import com.rekordo.controller.v1.schema.OAuthApi;
 import com.rekordo.entity.UserEntity;
 import com.rekordo.model.action.OAuthExchangeRequest;
 import com.rekordo.model.core.AuthProviderDto;
+import com.rekordo.model.core.ClientPlatform;
 import com.rekordo.model.core.OAuthClient;
 import com.rekordo.model.core.SessionDto;
 import com.rekordo.services.auth.AuthService;
@@ -64,7 +65,7 @@ public class OAuthController implements OAuthApi {
     @Override
     public ResponseEntity<Void> callback(
             String provider, String code, String state, String error, String binding, HttpServletRequest request) {
-        return complete(provider, code, state, error, null, binding, request.getServerName());
+        return complete(provider, code, state, error, null, binding, request);
     }
 
     @Override
@@ -76,7 +77,7 @@ public class OAuthController implements OAuthApi {
             String user,
             String binding,
             HttpServletRequest request) {
-        return complete(provider, code, state, error, user, binding, request.getServerName());
+        return complete(provider, code, state, error, user, binding, request);
     }
 
     @Override
@@ -95,7 +96,7 @@ public class OAuthController implements OAuthApi {
             String error,
             String appleUserJson,
             String binding,
-            String host) {
+            HttpServletRequest request) {
         if (error != null || code == null) {
             // Read rather than consumed: there is nothing to complete, and burning the state
             // would only stop the person retrying from the screen they are about to see.
@@ -105,8 +106,15 @@ public class OAuthController implements OAuthApi {
             OAuthClient client = oauthService.consumeState(provider, state, binding);
             // The callback's own host, because it is the one the authorize step named in the
             // redirect URI, and the exchange has to repeat that URI exactly.
+            String host = request.getServerName();
+            // The person's own browser makes this request, on the phone or the computer they
+            // began on, so its user agent tells the two phones apart.
+            ClientPlatform platform = ClientPlatform.detect(
+                    null, request.getHeader(HttpHeaders.USER_AGENT), client == OAuthClient.MOBILE);
             UserEntity user = userResolver.resolve(
-                    provider, oauthService.named(oauthService.exchange(provider, code, host), appleUserJson));
+                    provider,
+                    oauthService.named(oauthService.exchange(provider, code, host), appleUserJson),
+                    platform);
 
             if (client == OAuthClient.MOBILE) {
                 // The app cannot read the browser's cookie jar, so it gets a one-time code

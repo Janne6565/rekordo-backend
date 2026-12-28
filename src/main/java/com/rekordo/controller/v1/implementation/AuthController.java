@@ -11,6 +11,7 @@ import com.rekordo.model.action.RequestEmailConfirmationRequest;
 import com.rekordo.model.action.ResetPasswordRequest;
 import com.rekordo.model.action.UpdateProfileRequest;
 import com.rekordo.model.core.ChallengeDto;
+import com.rekordo.model.core.ClientPlatform;
 import com.rekordo.model.core.EmailConfirmationDto;
 import com.rekordo.model.core.SessionDto;
 import com.rekordo.model.core.TokenMode;
@@ -22,6 +23,7 @@ import com.rekordo.services.auth.PasswordResetService;
 import com.rekordo.services.auth.RefreshCookieFactory;
 import com.rekordo.services.challenge.ChallengeAction;
 import com.rekordo.services.challenge.TurnstileService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -45,9 +47,14 @@ public class AuthController implements AuthApi {
      */
 
     @Override
-    public ResponseEntity<SessionDto> register(RegisterRequest request, String tokenMode) {
+    public ResponseEntity<SessionDto> register(RegisterRequest request, String tokenMode, HttpServletRequest http) {
         turnstileService.verify(request.turnstileToken(), ChallengeAction.REGISTER);
-        return deliver(authService.register(request), TokenMode.fromHeader(tokenMode));
+        TokenMode mode = TokenMode.fromHeader(tokenMode);
+        ClientPlatform platform = ClientPlatform.detect(
+                http.getHeader(ClientPlatform.HEADER),
+                http.getHeader(HttpHeaders.USER_AGENT),
+                mode == TokenMode.DIRECT);
+        return deliver(authService.register(request, platform), mode);
     }
 
     @Override

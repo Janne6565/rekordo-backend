@@ -4,6 +4,7 @@ import com.rekordo.entity.PhotoEntity;
 import com.rekordo.entity.UserEntity;
 import com.rekordo.model.action.LoginRequest;
 import com.rekordo.model.action.RegisterRequest;
+import com.rekordo.model.core.ClientPlatform;
 import com.rekordo.model.core.SessionDto;
 import com.rekordo.model.core.TokenType;
 import com.rekordo.model.core.UserDto;
@@ -14,6 +15,7 @@ import com.rekordo.repository.CopyRepository;
 import com.rekordo.repository.PhotoRepository;
 import com.rekordo.repository.UserRepository;
 import com.rekordo.services.mail.AccountMailEvent;
+import com.rekordo.services.metrics.AccountCreatedEvent;
 import com.rekordo.services.storage.AvatarService;
 import com.rekordo.services.storage.StorageService;
 import lombok.RequiredArgsConstructor;
@@ -51,7 +53,7 @@ public class AuthService {
     private final ApplicationEventPublisher events;
 
     @Transactional
-    public Session register(RegisterRequest request) {
+    public Session register(RegisterRequest request, ClientPlatform platform) {
         String email = request.email().trim();
         if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new EmailAlreadyRegisteredException();
@@ -63,6 +65,8 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         String displayName = request.displayName() == null ? null : request.displayName().trim();
         user.setDisplayName(displayName == null || displayName.isEmpty() ? null : displayName);
+        user.setSignupMethod(UserEntity.SIGNUP_EMAIL);
+        user.setSignupPlatform(platform);
         user.setTokenVersion(0);
         user.setCreatedAt(Instant.now());
         user.setUpdatedAt(Instant.now());
@@ -75,6 +79,7 @@ public class AuthService {
         // the moment they are still looking at their inbox.
         emailVerificationService.request(user);
 
+        events.publishEvent(new AccountCreatedEvent(user.getSignupMethod(), platform));
         log.debug("Registered user {}", user.getId());
         return issue(user, true);
     }

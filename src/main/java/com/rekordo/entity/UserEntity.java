@@ -1,7 +1,10 @@
 package com.rekordo.entity;
 
+import com.rekordo.model.core.ClientPlatform;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
@@ -22,6 +25,9 @@ import java.util.UUID;
 @Setter
 @NoArgsConstructor(access = AccessLevel.PUBLIC)
 public class UserEntity {
+
+    /** {@link #signupMethod} of an account made with an address and a password. */
+    public static final String SIGNUP_EMAIL = "email";
 
     @Id
     private UUID id;
@@ -82,6 +88,15 @@ public class UserEntity {
      */
     @Column(name = "token_version", nullable = false)
     private int tokenVersion;
+
+    /** How the account was made: {@link #SIGNUP_EMAIL}, or the id of the provider that made it. */
+    @Column(name = "signup_method", updatable = false)
+    private String signupMethod;
+
+    /** What it was made on, or null for accounts older than the column and unknown clients. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "signup_platform", updatable = false)
+    private ClientPlatform signupPlatform;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

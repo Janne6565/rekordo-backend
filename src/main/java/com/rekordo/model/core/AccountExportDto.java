@@ -45,7 +45,10 @@ public record AccountExportDto(
             String handle,
             /** Where the profile picture is served from, or null if none was ever set. */
             String avatarUrl,
-            Instant createdAt) {}
+            Instant createdAt,
+            /** "email" or a provider's id, and what it was made on. Null where not recorded. */
+            String signupMethod,
+            ClientPlatform signupPlatform) {}
 
     /**
      * One connection. The other person is named by handle only -- the handle is the thing

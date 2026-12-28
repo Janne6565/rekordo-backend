@@ -2,11 +2,13 @@ package com.rekordo.services.auth.oauth;
 
 import com.rekordo.entity.OAuthIdentityEntity;
 import com.rekordo.entity.UserEntity;
+import com.rekordo.model.core.ClientPlatform;
 import com.rekordo.model.exception.OAuthFailedException;
 import com.rekordo.repository.OAuthIdentityRepository;
 import com.rekordo.repository.UserRepository;
 import com.rekordo.services.auth.ConsentService;
 import com.rekordo.services.mail.AccountMailEvent;
+import com.rekordo.services.metrics.AccountCreatedEvent;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,7 +37,7 @@ public class OAuthUserResolver {
     private final ApplicationEventPublisher events;
 
     @Transactional
-    public UserEntity resolve(String provider, OAuthService.ExternalIdentity identity) {
+    public UserEntity resolve(String provider, OAuthService.ExternalIdentity identity, ClientPlatform platform) {
         // Keyed on the provider's subject, never the e-mail: people change addresses, and
         // some providers hand out per-app relay addresses that change on their own.
         var existing = identityRepository.findByProviderAndProviderSubject(provider, identity.subject());
@@ -45,7 +47,7 @@ public class OAuthUserResolver {
                     .orElseThrow(() -> new OAuthFailedException("That account no longer exists."));
         }
 
-        Resolved resolved = linkOrCreate(provider, identity);
+        Resolved resolved = linkOrCreate(provider, identity, platform);
         UserEntity user = resolved.user();
 
         OAuthIdentityEntity link = new OAuthIdentityEntity();
@@ -70,7 +72,8 @@ public class OAuthUserResolver {
     /** Whether the account was made here decides who, if anyone, needs telling. */
     private record Resolved(UserEntity user, boolean created) {}
 
-    private Resolved linkOrCreate(String provider, OAuthService.ExternalIdentity identity) {
+    private Resolved linkOrCreate(
+            String provider, OAuthService.ExternalIdentity identity, ClientPlatform platform) {
         if (identity.email() != null) {
             // Linking on a verified e-mail is what lets someone who signed up with a
             // password later use the button without ending up with two collections.
@@ -105,6 +108,8 @@ public class OAuthUserResolver {
         // somebody sets one.
         user.setPasswordHash(null);
         user.setDisplayName(identity.displayName());
+        user.setSignupMethod(provider);
+        user.setSignupPlatform(platform);
         user.setTokenVersion(0);
         user.setCreatedAt(Instant.now());
         user.setUpdatedAt(Instant.now());
@@ -114,6 +119,7 @@ public class OAuthUserResolver {
         // press "Continue with Apple" is a screen nobody finishes. The record is the same
         // one a password sign-up leaves, because the agreement is the same.
         consentService.recordSignUp(saved.getId());
+        events.publishEvent(new AccountCreatedEvent(provider, platform));
         return new Resolved(saved, true);
     }
 }
