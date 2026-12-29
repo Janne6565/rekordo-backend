@@ -11,6 +11,7 @@ import com.rekordo.services.admin.AdminCookieFactory;
 import com.rekordo.services.admin.AdminDirectoryService;
 import com.rekordo.services.auth.JwtService;
 import com.rekordo.services.storage.PhotoService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,9 +33,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Who the two filter chains let through to the admin API, and who they do not. */
 @WebMvcTest(AdminController.class)
-@Import({CacheConfig.class, AdminSecurityConfig.class, SecurityConfig.class, JwtFilter.class, JwtService.class})
-// The cache and MusicBrainz only because the slice starts the application class, which switches
-// caching on, and picks up every filter bean, the metadata rate limiter included.
+@Import({CacheConfig.class, AdminSecurityConfig.class, SecurityConfig.class, JwtFilter.class, JwtService.class,
+    SimpleMeterRegistry.class})
+// The cache, MusicBrainz and the meter registry only because the slice starts the application
+// class, which switches caching on, and picks up every filter bean, the metadata rate limiter
+// and the traffic counter included.
 @EnableConfigurationProperties({JwtProperties.class, MusicBrainzProperties.class})
 class AdminSecurityTest {
 
