@@ -5,9 +5,12 @@ import com.rekordo.model.core.admin.AdminFriendsDto;
 import com.rekordo.model.core.admin.AdminOverviewDto;
 import com.rekordo.model.core.admin.AdminPhotoDto;
 import com.rekordo.model.core.admin.AdminSessionDto;
+import com.rekordo.model.core.admin.AdminStatisticsDto;
 import com.rekordo.model.core.admin.AdminUserDetailDto;
+import com.rekordo.model.core.admin.AdminUserGroup;
 import com.rekordo.model.core.admin.AdminUserPageDto;
 import com.rekordo.model.core.admin.AdminUserSort;
+import com.rekordo.model.core.admin.AdminWeekDto;
 import com.rekordo.model.core.admin.AdminWishDto;
 import com.rekordo.security.AdminAuthenticationToken;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,10 +48,19 @@ public interface AdminApi {
     @Operation(summary = "Totals over all accounts")
     ResponseEntity<AdminOverviewDto> adminOverview();
 
+    @GetMapping("/statistics")
+    @Operation(summary = "How the app is used, over all accounts")
+    ResponseEntity<AdminStatisticsDto> adminStatistics();
+
+    @GetMapping("/statistics/weeks")
+    @Operation(summary = "New accounts and added copies by week, from the first to the current one")
+    ResponseEntity<List<AdminWeekDto>> adminStatisticsWeeks();
+
     @GetMapping("/users")
-    @Operation(summary = "All accounts, searched by name, handle or e-mail")
+    @Operation(summary = "All accounts, searched by name, handle or e-mail, in all of the given groups")
     ResponseEntity<AdminUserPageDto> adminUsers(
             @RequestParam(value = "q", defaultValue = "") String query,
+            @RequestParam(value = "group", defaultValue = "") List<AdminUserGroup> groups,
             @RequestParam(value = "sort", defaultValue = "JOINED") AdminUserSort sort,
             @RequestParam(value = "descending", defaultValue = "true") boolean descending,
             @RequestParam(value = "page", defaultValue = "0") @Min(0) int page,

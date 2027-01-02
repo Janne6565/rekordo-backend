@@ -47,4 +47,6 @@ public interface ActivityEventRepository extends JpaRepository<ActivityEventEnti
     boolean existsByActorIdAndTypeAndSubjectId(UUID actorId, ActivityType type, UUID subjectId);
 
     void deleteAllByActorIdAndSubjectId(UUID actorId, UUID subjectId);
+
+    List<ActivityEventEntity> findAllByActorIdAndTypeIn(UUID actorId, Collection<ActivityType> types);
 }

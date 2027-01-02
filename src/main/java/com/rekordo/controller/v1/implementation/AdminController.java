@@ -6,9 +6,12 @@ import com.rekordo.model.core.admin.AdminFriendsDto;
 import com.rekordo.model.core.admin.AdminOverviewDto;
 import com.rekordo.model.core.admin.AdminPhotoDto;
 import com.rekordo.model.core.admin.AdminSessionDto;
+import com.rekordo.model.core.admin.AdminStatisticsDto;
 import com.rekordo.model.core.admin.AdminUserDetailDto;
+import com.rekordo.model.core.admin.AdminUserGroup;
 import com.rekordo.model.core.admin.AdminUserPageDto;
 import com.rekordo.model.core.admin.AdminUserSort;
+import com.rekordo.model.core.admin.AdminWeekDto;
 import com.rekordo.model.core.admin.AdminWishDto;
 import com.rekordo.security.AdminAuthenticationToken;
 import com.rekordo.services.admin.AdminDirectoryService;
@@ -46,9 +49,19 @@ public class AdminController implements AdminApi {
     }
 
     @Override
+    public ResponseEntity<AdminStatisticsDto> adminStatistics() {
+        return ResponseEntity.ok(directory.statistics());
+    }
+
+    @Override
+    public ResponseEntity<List<AdminWeekDto>> adminStatisticsWeeks() {
+        return ResponseEntity.ok(directory.weeks());
+    }
+
+    @Override
     public ResponseEntity<AdminUserPageDto> adminUsers(
-            String query, AdminUserSort sort, boolean descending, int page, int size) {
-        return ResponseEntity.ok(directory.users(query, sort, descending, page, size));
+            String query, List<AdminUserGroup> groups, AdminUserSort sort, boolean descending, int page, int size) {
+        return ResponseEntity.ok(directory.users(query, groups, sort, descending, page, size));
     }
 
     @Override

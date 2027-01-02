@@ -2,6 +2,7 @@ package com.rekordo.model.core.admin;
 
 import com.rekordo.model.core.Format;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -11,6 +12,8 @@ import java.util.UUID;
  * @param previewPhotoId the owner's first photo of it, for the admin photo endpoint
  * @param hidden         withheld from the owner's friends
  * @param manual         typed in by hand rather than found in a catalogue
+ * @param createdAt      by the clock of the device it was added on
+ * @param uploadedAt     when it reached the server, null when that was not recorded
  */
 public record AdminCopyDto(
         UUID id,
@@ -35,4 +38,5 @@ public record AdminCopyDto(
         String pendingBarcode,
         boolean hidden,
         boolean manual,
-        Long createdAt) {}
+        Long createdAt,
+        Instant uploadedAt) {}

@@ -1,6 +1,7 @@
 package com.rekordo.services.admin;
 
 import com.rekordo.configuration.StorageProperties;
+import com.rekordo.entity.ActivityEventEntity;
 import com.rekordo.entity.CopyEntity;
 import com.rekordo.entity.FriendshipEntity;
 import com.rekordo.entity.OAuthIdentityEntity;
@@ -8,6 +9,7 @@ import com.rekordo.entity.PhotoEntity;
 import com.rekordo.entity.SharingSettingsEntity;
 import com.rekordo.entity.UserEntity;
 import com.rekordo.entity.WishlistItemEntity;
+import com.rekordo.model.core.ActivityType;
 import com.rekordo.model.core.FriendshipStatus;
 import com.rekordo.model.core.ReleaseDto;
 import com.rekordo.model.core.admin.AdminCopyDto;
@@ -15,12 +17,16 @@ import com.rekordo.model.core.admin.AdminFriendsDto;
 import com.rekordo.model.core.admin.AdminOverviewDto;
 import com.rekordo.model.core.admin.AdminPersonDto;
 import com.rekordo.model.core.admin.AdminPhotoDto;
+import com.rekordo.model.core.admin.AdminStatisticsDto;
 import com.rekordo.model.core.admin.AdminUserDetailDto;
+import com.rekordo.model.core.admin.AdminUserGroup;
 import com.rekordo.model.core.admin.AdminUserPageDto;
 import com.rekordo.model.core.admin.AdminUserRowDto;
 import com.rekordo.model.core.admin.AdminUserSort;
+import com.rekordo.model.core.admin.AdminWeekDto;
 import com.rekordo.model.core.admin.AdminWishDto;
 import com.rekordo.model.exception.AdminUserNotFoundException;
+import com.rekordo.repository.ActivityEventRepository;
 import com.rekordo.repository.CopyRepository;
 import com.rekordo.repository.FriendshipRepository;
 import com.rekordo.repository.NotificationDeviceRepository;
@@ -60,6 +66,7 @@ public class AdminDirectoryService {
     private final AdminUserQuery userQuery;
     private final UserRepository userRepository;
     private final CopyRepository copyRepository;
+    private final ActivityEventRepository activityRepository;
     private final WishlistItemRepository wishlistItemRepository;
     private final PhotoRepository photoRepository;
     private final FriendshipRepository friendshipRepository;
@@ -74,14 +81,31 @@ public class AdminDirectoryService {
         return userQuery.totals(storageProperties.quotaBytes());
     }
 
-    public AdminUserPageDto users(String search, AdminUserSort sort, boolean descending, int page, int size) {
-        List<AdminUserQuery.Counts> counts = userQuery.page(search, sort, descending, page, size);
+    public AdminStatisticsDto statistics() {
+        AdminUserQuery.Usage usage = userQuery.usage();
+        return new AdminStatisticsDto(
+                Instant.now(),
+                usage.users(),
+                usage.usersWithCopies(),
+                usage.copies(),
+                usage.copiesBeforeSignup(),
+                usage.earliestFirstCopySeconds(),
+                userQuery.groups());
+    }
+
+    public List<AdminWeekDto> weeks() {
+        return userQuery.weeks();
+    }
+
+    public AdminUserPageDto users(
+            String search, List<AdminUserGroup> groups, AdminUserSort sort, boolean descending, int page, int size) {
+        List<AdminUserQuery.Counts> counts = userQuery.page(search, groups, sort, descending, page, size);
         Map<UUID, UserEntity> people = byId(counts.stream().map(AdminUserQuery.Counts::id).toList());
         List<AdminUserRowDto> rows = counts.stream()
                 .filter(count -> people.containsKey(count.id()))
                 .map(count -> row(people.get(count.id()), count))
                 .toList();
-        return new AdminUserPageDto(rows, userQuery.count(search), page, size);
+        return new AdminUserPageDto(rows, userQuery.count(search, groups), page, size);
     }
 
     public AdminUserDetailDto user(UUID userId) {
@@ -112,8 +136,9 @@ public class AdminDirectoryService {
         List<CopyEntity> copies = copyRepository.findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(userId);
         Map<String, ReleaseDto> releases = copyCatalogue.forCopies(copies);
         Map<UUID, UUID> previews = previews(userId, copies);
+        Map<UUID, Instant> uploads = uploads(userId);
         return copies.stream()
-                .map(copy -> copy(copy, releases.get(CopyCatalogue.keyOf(copy)), previews.get(copy.getId())))
+                .map(copy -> copy(copy, releases.get(CopyCatalogue.keyOf(copy)), previews.get(copy.getId()), uploads.get(copy.getId())))
                 .toList();
     }
 
@@ -164,7 +189,7 @@ public class AdminDirectoryService {
                 userId, photos.stream().map(PhotoEntity::getCopyId).filter(Objects::nonNull).distinct().toList());
         Map<String, ReleaseDto> releases = copyCatalogue.forCopies(copies);
         Map<UUID, AdminCopyDto> pictured = copies.stream()
-                .map(copy -> copy(copy, releases.get(CopyCatalogue.keyOf(copy)), null))
+                .map(copy -> copy(copy, releases.get(CopyCatalogue.keyOf(copy)), null, null))
                 .collect(Collectors.toMap(AdminCopyDto::id, Function.identity()));
         Map<UUID, WishlistItemEntity> wishes = wishlistItemRepository
                 .findAllByUserIdAndIdIn(
@@ -190,7 +215,7 @@ public class AdminDirectoryService {
                 .toList();
     }
 
-    private static AdminCopyDto copy(CopyEntity copy, ReleaseDto release, UUID previewPhotoId) {
+    private static AdminCopyDto copy(CopyEntity copy, ReleaseDto release, UUID previewPhotoId, Instant uploadedAt) {
         return new AdminCopyDto(
                 copy.getId(),
                 copy.getReleaseId(),
@@ -214,7 +239,23 @@ public class AdminDirectoryService {
                 copy.getPendingBarcode(),
                 copy.isHidden(),
                 copy.getPendingBarcode() == null && isLocal(CopyCatalogue.keyOf(copy)),
-                copy.getCreatedAt());
+                copy.getCreatedAt(),
+                uploadedAt);
+    }
+
+    /**
+     * When each copy reached the server, which no copy says itself: its own date is the
+     * device's. Known from the activity it caused, so not for imported ones.
+     */
+    private Map<UUID, Instant> uploads(UUID userId) {
+        return activityRepository
+                .findAllByActorIdAndTypeIn(userId, List.of(ActivityType.COPY_ADDED, ActivityType.WISH_FULFILLED))
+                .stream()
+                .filter(event -> event.getSubjectId() != null)
+                .collect(Collectors.toMap(
+                        ActivityEventEntity::getSubjectId,
+                        ActivityEventEntity::getRecordedAt,
+                        (one, other) -> one.isBefore(other) ? one : other));
     }
 
     /** The first photo of each copy, in the order its owner's strip draws them. */
@@ -259,6 +300,8 @@ public class AdminDirectoryService {
                 user.getSignupMethod(),
                 user.getSignupPlatform(),
                 counts.copies(),
+                counts.copiesBeforeSignup(),
+                counts.firstCopyAt(),
                 counts.wishes(),
                 counts.friends(),
                 counts.photos(),
